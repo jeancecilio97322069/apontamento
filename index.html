@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4d2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Apontamento">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Apontamento de Aplicação</title>
+<style>
+:root{--verde:#1f4d2b;--verde2:#2f6b3c;--claro:#eef3ec;--borda:#cfd8cb;--txt:#16201a;--sub:#566459;--fundo:#f4f6f2;--erro:#b42318;--alerta:#b54708}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--fundo);color:var(--txt);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--verde);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+header b{font-size:17px;flex:1}
+.net{font-size:12px;padding:3px 9px;border-radius:12px;background:rgba(255,255,255,.15);white-space:nowrap}
+.net.off{background:#f59e0b;color:#1d241f}
+main{padding:14px 14px calc(30px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
+h2{font-size:20px;margin:6px 0 12px}
+.card{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:14px;margin-bottom:12px}
+label.l{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px;font-weight:600}
+input,select,textarea{font:inherit;font-size:18px;width:100%;padding:12px;border:1.5px solid var(--borda);border-radius:10px;background:#fff;color:var(--txt)}
+input:focus,textarea:focus{outline:none;border-color:var(--verde2);box-shadow:0 0 0 3px #cfe5d2}
+.big{font-size:26px;font-weight:700;letter-spacing:1px;text-align:center}
+.btn{display:block;width:100%;font:inherit;font-size:18px;font-weight:600;padding:15px;border-radius:12px;border:1.5px solid var(--borda);background:#fff;color:var(--txt);cursor:pointer;text-align:center;text-decoration:none}
+.btn.p{background:var(--verde2);border-color:var(--verde2);color:#fff}
+.btn.w{background:#25d366;border-color:#25d366;color:#08311a}
+.btn.s{padding:9px 12px;font-size:15px;width:auto;display:inline-block}
+.btn:disabled{opacity:.5}
+.btn+.btn{margin-top:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--borda);background:#fff;border-radius:10px;padding:10px 12px;font-size:15px;cursor:pointer;line-height:1.25;text-align:left}
+.chip.on{border-color:var(--verde2);background:#e4f1e5;box-shadow:inset 0 0 0 1px var(--verde2)}
+.chip small{display:block;color:var(--sub);font-size:12px}
+.seg{display:flex;gap:8px}.seg .chip{flex:1;text-align:center;font-size:18px;font-weight:600}
+.info{font-size:15px;color:var(--sub);margin-top:6px}
+.info b{color:var(--txt)}
+.prog{height:10px;background:#e1e7de;border-radius:5px;overflow:hidden;margin:6px 0 3px}
+.prog i{display:block;height:100%;background:var(--verde2)}
+.aviso{background:#fff7e6;border:1px solid #f5d7a1;border-radius:10px;padding:10px 12px;font-size:15px;margin:8px 0}
+.erro{background:#fee4e2;border:1px solid #fda29b;color:#7a271a;border-radius:10px;padding:10px 12px;font-size:15px;margin:8px 0}
+.ok{background:#dcfae6;border:1px solid #a6efc0;color:#05603a;border-radius:10px;padding:10px 12px;font-size:15px;margin:8px 0}
+.foto{width:100%;border-radius:10px;display:block;margin-top:8px;border:1px solid var(--borda)}
+.hist{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #edf0eb}
+.hist:last-child{border-bottom:0}
+.hist .t{flex:1;font-size:15px}
+.hist .t small{display:block;color:var(--sub);font-size:13px}
+.st{font-size:12px;border-radius:8px;padding:2px 8px;white-space:nowrap}
+.st.env{background:#dcfae6;color:#067647}.st.pend{background:#fef0c7;color:var(--alerta)}.st.err{background:#fee4e2;color:var(--erro)}.st.conf{background:#e0eaff;color:#1d4ed8}
+.sub{color:var(--sub);font-size:13px}
+.demo{background:#fff4d6;color:#7a4b00;font-size:13px;padding:6px 14px;text-align:center}
+.carreg{position:fixed;inset:0;background:rgba(244,246,242,.8);display:none;align-items:center;justify-content:center;font-weight:600;z-index:20}
+.carreg.on{display:flex}
+a{color:var(--verde2)}
+</style>
+</head>
+<body>
+<header><b id="h-nome">Apontamento de Aplicação</b><span class="net" id="net">…</span></header>
+<div class="demo" id="demo" style="display:none">Modo demonstração — configure API_URL para usar de verdade. Celular de teste: (34) 99999-0000</div>
+<main id="app"></main>
+<div class="carreg" id="carreg"><span id="carreg-t">Aguarde…</span></div>
+
+<script>
+/* ======== CONFIGURAÇÃO ========
+   Cole entre as aspas o link /exec da implantação "Operador" do Apps Script. */
+var API_URL = 'https://script.google.com/macros/s/AKfycbxRvUE_okhmSOsbx0-ar1h_UxoiVaZwFV7dxFhVigu9nmlWmxtE_MftffDthnXccmBOrQ/exec';
+/* ============================== */
+
+/* ================= CORE (regras do portal) =================
+   Mesmo código roda no Apps Script (planilha/Drive) e no modo demo do navegador.
+   S = armazenamento: ler, inserir, atualizar, remover, agora, uuid,
+       pasta, salvarArquivo, lixeira, thumb
+*/
+var ABAS = {
+  OS: ['os','fazenda_cod','fazenda','atividade','area_os','area_pg','data_abertura','status','obs','pasta_id','criado_por','criado_em','atualizado_por','atualizado_em'],
+  LANC: ['id','os','tipo','data','hora','operador','frota','turno','ha','origem','autor_msg','texto','status','chave','obs','criado_por','criado_em','conferido_por','conferido_em'],
+  ARQ: ['id','os','tipo','nome','file_id','mime','tamanho','hash','lanc_id','enviado_por','enviado_em','usina_em','usina_por','usina_obs','reenvios'],
+  LOG: ['quando','quem','acao','os','detalhe'],
+  USUARIOS: ['email','nome','papel','ativo'],
+  FROTAS: ['frota','modelo','cliente','patrimonio','ativo'],
+  OPERADORES: ['telefone','nome','ativo','ultimo_acesso','criado_por','criado_em']
+};
+var FROTAS_INICIAIS = [
+  {frota:'1005',modelo:'MF 9030',cliente:'JALLES',patrimonio:'',ativo:'SIM'},
+  {frota:'1007',modelo:'BS3020H',cliente:'JALLES',patrimonio:'',ativo:'SIM'},
+  {frota:'1008',modelo:'BS2225H',cliente:'JALLES',patrimonio:'333035',ativo:'SIM'},
+  {frota:'1009',modelo:'BS2225H',cliente:'JALLES',patrimonio:'333036',ativo:'SIM'},
+  {frota:'1010',modelo:'BS2225H',cliente:'JALLES',patrimonio:'333034',ativo:'SIM'}
+];
+// celular -> chave de comparação: DDD + 8 últimos dígitos (aceita com/sem 55, com/sem o 9)
+function telLimpo(t){ var d=String(t||'').replace(/\D/g,''); if(d.length>=12 && d.indexOf('55')===0) d=d.slice(2); if(d.length===12||d.length===11&&d[0]==='0') d=d.replace(/^0/,''); return d; }
+function telChave(t){ var d=telLimpo(t); if(d.length<10) return ''; return d.slice(0,2)+d.slice(-8); }
+var STATUS = ['ABERTA','EM_EXECUCAO','FINALIZADA_CAMPO','PROCESSADA','ENVIADA','PAGA'];
+var STATUS_NOME = {ABERTA:'Aberta',EM_EXECUCAO:'Em execução',FINALIZADA_CAMPO:'Finalizada em campo',PROCESSADA:'Processada (SHP)',ENVIADA:'Enviada à usina',PAGA:'Paga'};
+
+function normFazenda(s){
+  return String(s||'').replace(/^\s*(faz(enda)?|fda)\.?\s*[:\-]?\s*/i,'').replace(/\s+/g,' ').trim().toUpperCase();
+}
+function osNumeros(s){
+  return String(s||'').split(/[\/;,\s]+|\be\b/i).map(function(x){return x.trim();}).filter(function(x){return /^\d{3,7}$/.test(x);});
+}
+
+function CriarCore(S){
+  function sidx(s){ return STATUS.indexOf(s); }
+  function log(u,acao,os,det){ S.inserir('LOG',[{quando:S.agora(),quem:u.email,acao:acao,os:os||'',detalhe:det||''}]); }
+  function acharOS(n){ n=String(n||'').trim(); var l=S.ler('OS'); for(var i=0;i<l.length;i++) if(l[i].os===n) return l[i]; return null; }
+  function acharPor(aba,campo,val){ var l=S.ler(aba); for(var i=0;i<l.length;i++) if(String(l[i][campo])===String(val)) return l[i]; return null; }
+  function num(v){ var n=parseFloat(String(v).replace(',','.')); return isNaN(n)?0:n; }
+
+  function criarOS(d,u,statusIni){
+    var o={os:String(d.os).trim(),fazenda_cod:d.fazenda_cod||'',fazenda:normFazenda(d.fazenda),atividade:d.atividade||'',
+      area_os:d.area_os||'',area_pg:d.area_pg||'',data_abertura:d.data_abertura||'',status:statusIni||d.status||'ABERTA',
+      obs:d.obs||'',pasta_id:'',criado_por:u.email,criado_em:S.agora(),atualizado_por:u.email,atualizado_em:S.agora()};
+    S.inserir('OS',[o]); log(u,'NOVA_OS',o.os,d._origem||'manual'); return o;
+  }
+  // garante que cada número de OS exista; preenche só campos vazios
+  function garantirOS(nums,dados,u,statusIni){
+    nums.forEach(function(n){
+      var o=acharOS(n);
+      if(!o){ var d={}; for(var k in dados) d[k]=dados[k]; d.os=n; if(nums.length>1){ d.area_os=''; } criarOS(d,u,statusIni); }
+      else {
+        var mud=false;
+        ['fazenda','fazenda_cod','atividade','area_os','data_abertura'].forEach(function(c){
+          if(!o[c] && dados[c] && !(c==='area_os'&&nums.length>1)){ o[c]= c==='fazenda'?normFazenda(dados[c]):dados[c]; mud=true; }
+        });
+        if(mud){ o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o); }
+      }
+    });
+  }
+  function avancar(n,alvo,u,motivo){
+    var o=acharOS(n); if(!o) return;
+    if(sidx(o.status)<sidx(alvo)){ o.status=alvo; o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o); log(u,'STATUS',o.os,STATUS_NOME[alvo]+' (automático: '+motivo+')'); }
+  }
+  function pastaDe(n){
+    var o=acharOS(osNumeros(n)[0]||n);
+    if(!o) throw new Error('OS '+n+' não existe.');
+    var id=S.pasta(o.os, 'OS_'+o.os+(o.fazenda?' - '+o.fazenda:''), o.pasta_id);
+    if(id!==o.pasta_id){ o.pasta_id=id; S.atualizar('OS',o); }
+    return id;
+  }
+  function salvarArq(d,u,extra){
+    var pid=pastaDe(d.os);
+    var f=S.salvarArquivo(pid,d.nome,d.mime||'application/octet-stream',d.b64);
+    var a={id:S.uuid(),os:String(d.os),tipo:d.tipo,nome:d.nome,file_id:f.file_id,mime:d.mime||'',tamanho:String(f.tamanho||''),
+      hash:d.hash||'',lanc_id:d.lanc_id||'',enviado_por:u.email,enviado_em:S.agora(),usina_em:'',usina_por:'',usina_obs:'',reenvios:'0'};
+    if(extra) for(var k in extra) a[k]=extra[k];
+    S.inserir('ARQ',[a]); return a;
+  }
+  function aplicarConfirmacao(l,u){
+    var nums=osNumeros(l.os);
+    if(l.tipo==='LANCAMENTO'){ nums.forEach(function(n){ avancar(n,'EM_EXECUCAO',u,'lançamento conferido'); }); }
+    if(l.tipo==='ABERTURA'){ garantirOS(nums,{area_os:l.ha,data_abertura:l.data},u); }
+    if(l.tipo==='FECHAMENTO'){ garantirOS(nums,{area_os:l.ha},u); nums.forEach(function(n){ avancar(n,'FINALIZADA_CAMPO',u,'fechamento conferido'); }); }
+  }
+
+  var A = {
+    bootstrap: function(d,u){
+      return {usuario:{email:u.email,nome:u.nome||u.email,papel:u.papel||''},status:STATUS,statusNome:STATUS_NOME,ia:!!(S.iaAtiva&&S.iaAtiva()),
+        os:S.ler('OS'),lanc:S.ler('LANC'),arq:S.ler('ARQ'),frotas:S.ler('FROTAS'),operadores:S.ler('OPERADORES')};
+    },
+    salvarFrota: function(d,u){
+      var f=String(d.frota||'').trim(); if(!/^\d{2,7}$/.test(f)) throw new Error('Número de frota inválido.');
+      var ex=acharPor('FROTAS','frota',f);
+      var o={frota:f,modelo:String(d.modelo||'').trim(),cliente:String(d.cliente||'').trim().toUpperCase(),patrimonio:String(d.patrimonio||'').replace(/\D/g,''),ativo:d.ativo==='NAO'?'NAO':'SIM'};
+      if(ex){ if(d.novo) throw new Error('A frota '+f+' já está cadastrada.'); o._row=ex._row; S.atualizar('FROTAS',o); log(u,'EDITOU_FROTA','',f+' '+o.modelo+' '+o.patrimonio+' '+o.ativo); }
+      else { S.inserir('FROTAS',[o]); log(u,'NOVA_FROTA','',f+' '+o.modelo+' '+o.patrimonio); }
+      return o;
+    },
+    salvarOperador: function(d,u){
+      var ch=telChave(d.telefone); if(!ch) throw new Error('Celular inválido: '+d.telefone+' (use DDD + número).');
+      var nome=String(d.nome||'').trim().toUpperCase(); if(!nome) throw new Error('Informe o nome do operador.');
+      var ex=null; S.ler('OPERADORES').forEach(function(o){ if(telChave(o.telefone)===ch) ex=o; });
+      if(ex){
+        if(d.novo) throw new Error('Esse celular já está cadastrado para '+ex.nome+'.');
+        ex.nome=nome; ex.telefone=telLimpo(d.telefone); ex.ativo=d.ativo==='NAO'?'NAO':'SIM'; S.atualizar('OPERADORES',ex);
+        log(u,'EDITOU_OPERADOR','',nome+' '+ex.telefone+' '+ex.ativo); return ex;
+      }
+      var o={telefone:telLimpo(d.telefone),nome:nome,ativo:'SIM',ultimo_acesso:'',criado_por:u.email,criado_em:S.agora()};
+      S.inserir('OPERADORES',[o]); log(u,'NOVO_OPERADOR','',nome+' '+o.telefone); return o;
+    },
+    importarOperadores: function(d,u){
+      var ja={}; S.ler('OPERADORES').forEach(function(o){ ja[telChave(o.telefone)]=1; });
+      var novos=[], erros=[];
+      (d.linhas||[]).forEach(function(l){
+        var ch=telChave(l.telefone), nome=String(l.nome||'').trim().toUpperCase();
+        if(!ch||!nome){ erros.push((l.nome||'?')+' '+(l.telefone||'?')); return; }
+        if(ja[ch]) return; ja[ch]=1;
+        novos.push({telefone:telLimpo(l.telefone),nome:nome,ativo:'SIM',ultimo_acesso:'',criado_por:u.email,criado_em:S.agora()});
+      });
+      if(novos.length) S.inserir('OPERADORES',novos);
+      log(u,'IMPORTOU_OPERADORES','',novos.length+' novos'+(erros.length?', '+erros.length+' inválidos':''));
+      return {novos:novos.length,erros:erros};
+    },
+    salvarOS: function(d,u){
+      var n=String(d.os||'').trim(); if(!/^\d{3,7}$/.test(n)) throw new Error('Número de OS inválido: '+n);
+      var o=acharOS(n);
+      if(!o){ if(d.novo===false) throw new Error('OS não encontrada'); return criarOS(d,u); }
+      if(d.novo) throw new Error('A OS '+n+' já existe no portal (fazenda '+(o.fazenda||'-')+').');
+      var mud=[];
+      ['fazenda_cod','fazenda','atividade','area_os','area_pg','data_abertura','obs'].forEach(function(c){
+        if(d[c]===undefined) return; var v=c==='fazenda'?normFazenda(d[c]):String(d[c]);
+        if(v!==String(o[c])){ mud.push(c+': '+(o[c]||'∅')+' → '+(v||'∅')); o[c]=v; }
+      });
+      if(mud.length){ o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o); log(u,'EDITOU_OS',n,mud.join('; ')); }
+      return o;
+    },
+    // só ADMIN, e só OS sem nenhum lançamento ativo nem arquivo (ex.: OS criada por engano na importação)
+    excluirOS: function(d,u){
+      if(u.papel!=='ADMIN') throw new Error('Só administrador pode excluir OS.');
+      var o=acharOS(d.os); if(!o) throw new Error('OS não encontrada');
+      var ls=S.ler('LANC').filter(function(l){ return l.status!=='DESCARTADO' && osNumeros(l.os).indexOf(o.os)>=0; });
+      if(ls.length) throw new Error('A OS '+o.os+' ainda tem '+ls.length+' lançamento(s). Corrija a OS deles ou descarte antes de excluir.');
+      var as=S.ler('ARQ').filter(function(a){ return a.os===o.os; });
+      if(as.length) throw new Error('A OS '+o.os+' tem '+as.length+' arquivo(s). Remova antes de excluir.');
+      S.remover('OS',o); log(u,'EXCLUIU_OS',o.os,o.fazenda||''); return {ok:true};
+    },
+    mudarStatus: function(d,u){
+      if(sidx(d.status)<0) throw new Error('Status inválido');
+      var o=acharOS(d.os); if(!o) throw new Error('OS não encontrada');
+      var ant=o.status; o.status=d.status; o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o);
+      log(u,'STATUS',o.os,STATUS_NOME[ant]+' → '+STATUS_NOME[d.status]+(d.motivo?' ('+d.motivo+')':'')); return o;
+    },
+    // lançamento (manual ou importado) + arquivos anexos num passo só
+    importarEvento: function(d,u){
+      var l=d.lanc||{};
+      if(l.chave){ var ex=acharPor('LANC','chave',l.chave); if(ex) return {dup:true,lanc:ex}; }
+      var nums=osNumeros(l.os);
+      if(nums.length) garantirOS(nums,{fazenda:l.fazenda,data_abertura:l.tipo==='ABERTURA'?l.data:'',_origem:l.origem||'manual'},u,l.tipo==='ABERTURA'?'ABERTA':'EM_EXECUCAO');
+      var reg={id:S.uuid(),os:nums.join('/'),tipo:l.tipo||'LANCAMENTO',data:l.data||'',hora:l.hora||'',operador:l.operador||'',frota:l.frota||'',
+        turno:l.turno||'',ha:l.ha===undefined||l.ha===null?'':String(l.ha),origem:l.origem||'MANUAL',autor_msg:l.autor_msg||'',texto:l.texto||'',
+        status:l.status||'A_CONFERIR',chave:l.chave||'',obs:l.obs||'',criado_por:u.email,criado_em:S.agora(),conferido_por:'',conferido_em:''};
+      if(reg.status==='CONFIRMADO'){ reg.conferido_por=u.email; reg.conferido_em=S.agora(); }
+      S.inserir('LANC',[reg]);
+      var tipoArq={LANCAMENTO:'PRINT',ABERTURA:'DOC_OS',FECHAMENTO:'FECHAMENTO'}[reg.tipo]||'PRINT';
+      var arqs=[];
+      if(nums.length) (d.arquivos||[]).forEach(function(f){
+        f.os=nums[0]; f.tipo=f.tipo||tipoArq; f.lanc_id=reg.id; arqs.push(salvarArq(f,u));
+      });
+      if(reg.status==='CONFIRMADO') aplicarConfirmacao(reg,u);
+      log(u,'LANCAMENTO',reg.os,reg.origem+' '+reg.tipo+' '+(reg.ha||'')+' ha'+(arqs.length?' +'+arqs.length+' arq.':''));
+      return {lanc:reg,arq:arqs};
+    },
+    conferirLanc: function(d,u){
+      var l=acharPor('LANC','id',d.id); if(!l) throw new Error('Lançamento não encontrado');
+      var c=d.campos||{};
+      ['os','tipo','data','hora','operador','frota','turno','ha','obs'].forEach(function(k){ if(c[k]!==undefined) l[k]=String(c[k]); });
+      if(d.status){
+        if(d.status==='CONFIRMADO'){
+          // prints são evidência: basta ter pelo menos 1 OS (pode ser mais de uma); hectares não são obrigatórios
+          var nums=osNumeros(l.os);
+          if(!nums.length) throw new Error('Informe a OS antes de confirmar.');
+          garantirOS(nums,{},u,'EM_EXECUCAO');
+          S.ler('ARQ').forEach(function(a){ if(a.lanc_id===l.id && nums.indexOf(a.os)<0){ a.os=nums[0]; S.atualizar('ARQ',a); } });
+        }
+        l.status=d.status; l.conferido_por=u.email; l.conferido_em=S.agora();
+      }
+      S.atualizar('LANC',l);
+      if(l.status==='CONFIRMADO') aplicarConfirmacao(l,u);
+      log(u,d.status?'CONFERIU':'EDITOU_LANC',l.os,(d.status||'edição')+' '+l.tipo+' '+l.ha+' ha '+l.operador);
+      return l;
+    },
+    // lançamento com várias OS -> um lançamento conferido por OS, com os hectares informados
+    dividirLanc: function(d,u){
+      var l=acharPor('LANC','id',d.id); if(!l) throw new Error('Lançamento não encontrado');
+      if(l.status!=='A_CONFERIR') throw new Error('Esse lançamento já foi conferido.');
+      var partes=(d.partes||[]).filter(function(p){ return osNumeros(p.os).length===1 && num(p.ha)>0; });
+      if(partes.length<1) throw new Error('Informe os hectares de pelo menos uma OS.');
+      var novos=partes.map(function(p){
+        var c={}; ABAS.LANC.forEach(function(k){ c[k]=l[k]; });
+        c.id=S.uuid(); c.os=String(p.os); c.ha=String(num(p.ha)); c.chave=l.chave?l.chave+'_'+p.os:''; c.status='CONFIRMADO';
+        c.obs=(l.obs?l.obs+' · ':'')+'dividido de '+l.os+' ('+l.ha+' ha)'; c.conferido_por=u.email; c.conferido_em=S.agora();
+        return c;
+      });
+      garantirOS(partes.map(function(p){return String(p.os);}),{},u,'EM_EXECUCAO');
+      S.inserir('LANC',novos);
+      S.ler('ARQ').forEach(function(a){ if(a.lanc_id===l.id){ a.lanc_id=novos[0].id; a.os=novos[0].os; S.atualizar('ARQ',a); } });
+      l.status='DESCARTADO'; l.obs=(l.obs?l.obs+' · ':'')+'dividido em '+partes.map(function(p){return p.os+'='+p.ha;}).join(', ');
+      l.conferido_por=u.email; l.conferido_em=S.agora(); S.atualizar('LANC',l);
+      novos.forEach(function(c){ aplicarConfirmacao(c,u); });
+      log(u,'DIVIDIU',l.os,l.ha+' ha → '+partes.map(function(p){return p.os+': '+p.ha;}).join(', '));
+      return novos;
+    },
+    uploadArquivo: function(d,u){
+      d.os=osNumeros(d.os)[0]||String(d.os||'');
+      if(!acharOS(d.os)) throw new Error('OS não encontrada');
+      if(d.hash){
+        var ex=acharPor('ARQ','hash',d.hash);
+        if(ex){
+          if(d.tipo==='SHP') throw new Error('DUPLICADO: esse mesmo SHP já está no portal — OS '+ex.os+', arquivo "'+ex.nome+'", enviado por '+ex.enviado_por+' em '+ex.enviado_em+(ex.usina_em?'. Já foi enviado à usina em '+ex.usina_em+'.':'.'));
+          if(d.lanc_id && !ex.lanc_id){ ex.lanc_id=d.lanc_id; S.atualizar('ARQ',ex); }
+          return {dup:true,arq:ex};
+        }
+      }
+      var a=salvarArq(d,u);
+      log(u,'ARQUIVO',d.os,d.tipo+' '+d.nome);
+      if(d.tipo==='SHP') avancar(d.os,'PROCESSADA',u,'SHP anexado');
+      return {arq:a};
+    },
+    marcarUsina: function(d,u){
+      var a=acharPor('ARQ','id',d.id); if(!a) throw new Error('Arquivo não encontrado');
+      if(a.usina_em && !d.forcar) return {jaEnviado:true,arq:a};
+      var re=!!a.usina_em;
+      if(re) a.reenvios=String((parseInt(a.reenvios,10)||0)+1);
+      a.usina_em=S.agora(); a.usina_por=u.email; a.usina_obs=d.obs||'';
+      S.atualizar('ARQ',a);
+      log(u,re?'REENVIO_USINA':'ENVIO_USINA',a.os,a.nome+(d.obs?' — '+d.obs:''));
+      avancar(a.os,'ENVIADA',u,'SHP enviado à usina');
+      return {arq:a};
+    },
+    removerArquivo: function(d,u){
+      if(u.papel!=='ADMIN') throw new Error('Só administrador pode remover arquivos.');
+      var a=acharPor('ARQ','id',d.id); if(!a) throw new Error('Arquivo não encontrado');
+      S.lixeira(a.file_id); S.remover('ARQ',a); log(u,'REMOVEU_ARQ',a.os,a.tipo+' '+a.nome+' (lixeira do Drive)');
+      return {ok:true};
+    },
+    // devolve {chave: nº de arquivos já ligados} para as chaves que já existem
+    checarChaves: function(d,u){
+      var set={}, porL={};
+      S.ler('ARQ').forEach(function(a){ if(a.lanc_id) porL[a.lanc_id]=(porL[a.lanc_id]||0)+1; });
+      S.ler('LANC').forEach(function(l){ if(l.chave) set[l.chave]=porL[l.id]||0; });
+      var r={}; (d.chaves||[]).forEach(function(k){ if(set[k]!==undefined) r[k]=set[k]; }); return r;
+    },
+    importarPlanilha: function(d,u){
+      var nOS=0,nL=0,nDup=0, antes=S.ler('OS').length;
+      (d.os||[]).forEach(function(o){ o._origem='planilha'; garantirOS([o.os],o,u); });
+      nOS=S.ler('OS').length-antes;
+      var chaves={}; S.ler('LANC').forEach(function(l){ if(l.chave) chaves[l.chave]=1; });
+      var novos=[];
+      (d.lanc||[]).forEach(function(l){
+        if(chaves[l.chave]){ nDup++; return; } chaves[l.chave]=1;
+        var st='CONFIRMADO'; // planilha é a fonte da produção; OS agrupadas contam como "em grupo"
+        novos.push({id:S.uuid(),os:osNumeros(l.os).join('/'),tipo:'LANCAMENTO',data:l.data||'',hora:'',operador:l.operador||'',frota:String(l.frota||''),
+          turno:l.turno||'',ha:String(l.ha),origem:'PLANILHA',autor_msg:'',texto:l.texto||'',status:st,chave:l.chave,obs:l.obs||'',
+          criado_por:u.email,criado_em:S.agora(),conferido_por:st==='CONFIRMADO'?u.email:'',conferido_em:st==='CONFIRMADO'?S.agora():''});
+      });
+      if(novos.length) S.inserir('LANC',novos);
+      nL=novos.length;
+      novos.forEach(function(l){ osNumeros(l.os).forEach(function(n){ avancar(n,'EM_EXECUCAO',u,'planilha'); }); });
+      log(u,'IMPORTOU_PLANILHA','',nOS+' OS novas, '+nL+' lançamentos, '+nDup+' já existiam');
+      return {osNovas:nOS,lanc:nL,dup:nDup};
+    },
+    historico: function(d,u){
+      return S.ler('LOG').filter(function(x){ return !d.os || osNumeros(x.os).indexOf(String(d.os))>=0; }).slice(-300).reverse();
+    },
+    // leitura do print + texto pelo Gemini (só sugere; quem confirma é a pessoa)
+    lerIA: function(d,u){
+      if(!(S.iaAtiva&&S.iaAtiva())) throw new Error('Leitura por IA não configurada (falta a chave GEMINI_KEY nas propriedades do script).');
+      var l=acharPor('LANC','id',d.id); if(!l) throw new Error('Lançamento não encontrado');
+      var img=null; S.ler('ARQ').forEach(function(a){ if(!img && a.lanc_id===l.id && /^image\//.test(a.mime||'image/')) img=a; });
+      var prompt=[
+        'Você lê lançamentos de pulverização agrícola enviados por operadores de trator no WhatsApp (Brasil).',
+        img?'A FOTO é a tela do monitor Topcon: o painel "Configurações da tarefa" mostra CLIENTE, FAZENDA, CAMPO e TAREFA; o rodapé mostra a área aplicada em hectares.':'Não há foto, só o texto.',
+        'TEXTO do operador ('+(l.autor_msg||l.operador||'?')+', '+l.data+' '+l.hora+'):', '+(l.texto||)+',
+        d.contexto?('CONTEXTO do portal: '+d.contexto):'',
+        'Extraia:',
+        '- os: lista de números de Ordem de Serviço (4 a 6 dígitos). Costuma estar em TAREFA ou CAMPO na tela, ou após "OS" no texto. "10006-10019" são duas OS.',
+        '- fazenda: nome da fazenda.',
+        '- frota: número da frota (normalmente 4 dígitos, ex. 1007). Ignore patrimônio de 6 dígitos (ex. 333035).',
+        '- ha: hectares aplicados neste lançamento. Prefira o número que o operador escreveu; se não houver, use a área mostrada na tela.',
+        '- tipo: LANCAMENTO, ABERTURA (só início) ou FECHAMENTO (início e final).',
+        'Não invente: use null quando não conseguir ler. Responda só JSON:',
+        '{"os":[],"fazenda":null,"frota":null,"ha":null,"tipo":"LANCAMENTO","tela":{"cliente":null,"fazenda":null,"campo":null,"tarefa":null,"area":null},"confianca":"alta|media|baixa","obs":""}'
+      ].filter(Boolean).join('\n');
+      var foto = img ? S.arquivoB64(img.file_id) : null;
+      var r = S.ia(prompt, foto);
+      r = r || {};
+      r.os = (r.os||[]).map(String).map(function(x){ return x.replace(/\D/g,''); }).filter(function(x){ return /^\d{3,7}$/.test(x); });
+      return r;
+    },
+    thumbs: function(d,u){
+      var r={}; (d.ids||[]).slice(0,60).forEach(function(id){ try{ r[id]=S.thumb(id); }catch(e){ r[id]=''; } }); return r;
+    }
+  };
+  /* ---------- API do app do operador (sem login Google; autentica por celular + token) ---------- */
+  function opAuth(d){
+    var ch=telChave(d.tel), op=null;
+    S.ler('OPERADORES').forEach(function(o){ if(telChave(o.telefone)===ch) op=o; });
+    if(!op || String(op.ativo).toUpperCase()==='NAO') throw new Error('NAO_AUTORIZADO: celular não cadastrado ou desativado. Fale com o responsável.');
+    if(d.token!==undefined && d.token!==S.token(ch)) throw new Error('NAO_AUTORIZADO: acesso expirado. Entre de novo com seu celular.');
+    return op;
+  }
+  function realizadoOS(n){
+    var t=0; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO' && l.os===n) t+=num(l.ha); }); return Math.round(t*100)/100;
+  }
+  function chaveNome(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim().split(/\s+/)[0]||''; }
+  var OP = {
+    opLogin: function(d){
+      var op=opAuth({tel:d.tel});
+      op.ultimo_acesso=S.agora(); S.atualizar('OPERADORES',op);
+      return {nome:op.nome, tel:telLimpo(op.telefone), token:S.token(telChave(op.telefone))};
+    },
+    opDados: function(d){
+      var op=opAuth(d), hoje=S.hoje(), ontem=S.ontem(), meu=chaveNome(op.nome);
+      var real={}; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO') real[l.os]=(real[l.os]||0)+num(l.ha); });
+      var os=S.ler('OS').filter(function(o){ return o.status!=='PAGA' && o.status!=='ENVIADA'; }).map(function(o){
+        return {os:o.os,fazenda:o.fazenda,cod:o.fazenda_cod,area:num(o.area_os)||null,real:Math.round((real[o.os]||0)*100)/100,status:o.status}; });
+      var prog=[]; S.ler('LANC').forEach(function(l){
+        if(l.origem==='PLANILHA' && (l.data===hoje||l.data===ontem) && chaveNome(l.operador)===meu) prog.push({data:l.data,os:osNumeros(l.os),frota:l.frota,turno:l.turno});
+      });
+      var frotas=S.ler('FROTAS').filter(function(f){ return String(f.ativo).toUpperCase()!=='NAO'; }).map(function(f){ return {frota:f.frota,modelo:f.modelo,cliente:f.cliente,patrimonio:f.patrimonio}; });
+      return {nome:op.nome, os:os, frotas:frotas, prog:prog, em:S.agora()};
+    },
+    opEnviar: function(d){
+      var op=opAuth(d), e=d.envio||{}, u={email:'op:'+telLimpo(op.telefone), nome:op.nome, papel:'OPERADOR'};
+      if(!e.uid) throw new Error('Envio sem identificador.');
+      var n=osNumeros(e.os)[0]; if(!n) throw new Error('Informe a OS.');
+      var chave='OP'+e.uid, ex=acharPor('LANC','chave',chave);
+      if(ex){ var o0=acharOS(n); return {dup:true, real:realizadoOS(n), area:o0?num(o0.area_os)||null:null, fazenda:o0?o0.fazenda:''}; }
+      var existia=acharOS(n), oficial=existia && (existia.area_os||existia.atividade||existia.fazenda_cod);
+      garantirOS([n],{fazenda:e.fazenda||'',_origem:'app do operador'},u,'EM_EXECUCAO');
+      var reg={id:S.uuid(),os:n,tipo:'LANCAMENTO',data:e.data||S.hoje(),hora:e.hora||'',operador:op.nome,frota:String(e.frota||''),turno:e.turno||'',
+        ha:e.ha===undefined||e.ha===null||e.ha===''?'':String(num(e.ha)),origem:'OPERADOR',autor_msg:telLimpo(op.telefone),texto:e.obs||'',
+        status:oficial?'CONFIRMADO':'A_CONFERIR',chave:chave,obs:oficial?'':'OS fora da programação — conferir',criado_por:u.email,criado_em:S.agora(),
+        conferido_por:oficial?'app':'',conferido_em:oficial?S.agora():''};
+      S.inserir('LANC',[reg]);
+      if(e.foto && e.foto.b64){ salvarArq({os:n,tipo:'PRINT',nome:'APONT_'+n+'_'+reg.data+'_'+(reg.hora||'').replace(':','')+'_'+op.nome.split(' ')[0]+'.jpg',mime:e.foto.mime||'image/jpeg',b64:e.foto.b64,hash:e.foto.hash||'',lanc_id:reg.id},u); }
+      if(oficial) avancar(n,'EM_EXECUCAO',u,'apontamento do operador');
+      log(u,'APONTAMENTO',n,op.nome+' frota '+reg.frota+' '+reg.ha+' ha'+(e.foto?' +foto':''));
+      var o=acharOS(n);
+      return {ok:true, real:realizadoOS(n), area:o?num(o.area_os)||null:null, fazenda:o?o.fazenda:'', status:reg.status};
+    }
+  };
+  return {A:A, OP:OP};
+}
+/* ================= FIM CORE ================= */
+
+/* ================= LEITORES (WhatsApp .zip e planilha) ================= */
+var Leitores = (function(){
+  function limpa(s){ return String(s||'').replace(/[‎‏‪-‮⁦-⁩﻿]/g,'').replace(/[  ]/g,' '); }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function parseNum(s){
+    s=String(s||'').trim(); if(!s) return null;
+    if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s=s.replace(/\./g,'').replace(',','.');
+    else if(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s=s.replace(/,/g,'');
+    else s=s.replace(',','.');
+    var n=parseFloat(s); return isNaN(n)?null:n;
+  }
+  function hashStr(str){ // cyrb53
+    var h1=0xdeadbeef, h2=0x41c6ce57;
+    for(var i=0,ch;i<str.length;i++){ ch=str.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+    return (4294967296*(2097151&h2)+(h1>>>0)).toString(36);
+  }
+
+  // ---------- _chat.txt ----------
+  var D = '(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](\\d{2,4}),?\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:\\s*([AaPp])\\.?\\s?[Mm]\\.?)?';
+  var RE_IOS = new RegExp('^\\['+D+'\\]\\s?(.*)$');
+  var RE_AND = new RegExp('^'+D+'\\s+-\\s(.*)$');
+  var RE_ANEXO = [
+    /<\s*(?:anexado|attached|adjunto)\s*:\s*([^>]+?)\s*>/i,
+    /^(\S+\.[A-Za-z0-9]{2,5})\s*\((?:arquivo anexado|file attached|archivo adjunto)\)/im
+  ];
+  var RE_OCULTA = /<\s*(m[ií]dia oculta|media omitted|imagem ocultada|imagem omitida)\s*>|^\s*(imagem|image|foto) (ocultada|omitted|omitida)\s*$/im;
+
+  function lerChat(txt){
+    var linhas = limpa(txt).split(/\r?\n/), msgs=[], cur=null;
+    for(var i=0;i<linhas.length;i++){
+      var L=linhas[i], m=RE_IOS.exec(L)||RE_AND.exec(L);
+      if(m){
+        var d=+m[1], mo=+m[2], y=+m[3]; if(y<100) y+=2000;
+        var h=+m[4], mi=+m[5], s=m[6]?+m[6]:0, ap=m[7];
+        if(ap){ ap=ap.toLowerCase(); if(ap==='p'&&h<12) h+=12; if(ap==='a'&&h===12) h=0; }
+        var resto=m[8], k=resto.indexOf(': ');
+        cur={data:y+'-'+pad(mo)+'-'+pad(d), hora:pad(h)+':'+pad(mi), ts:new Date(y,mo-1,d,h,mi,s).getTime(),
+             autor: k>0 ? resto.slice(0,k).replace(/^~\s*/,'').trim() : '', sys: k<=0, corpo: k>0 ? resto.slice(k+2) : resto};
+        msgs.push(cur);
+      } else if(cur){ cur.corpo+='\n'+L; }
+    }
+    msgs.forEach(function(m){
+      m.arquivos=[]; var c=m.corpo;
+      for(var r=0;r<RE_ANEXO.length;r++){
+        var mm; var re=new RegExp(RE_ANEXO[r].source, RE_ANEXO[r].flags.replace('g','')+'g');
+        while((mm=re.exec(c))){ m.arquivos.push(mm[1].trim()); }
+        c=c.replace(re,'');
+      }
+      m.oculta = RE_OCULTA.test(c);
+      if(m.oculta) c=c.replace(RE_OCULTA,'');
+      m.texto=c.replace(/^\s+|\s+$/g,'');
+    });
+    return msgs.filter(function(m){ return !m.sys; });
+  }
+
+  // fotos sem legenda se juntam ao texto mais próximo do mesmo autor (janela de 3 min)
+  function agrupar(msgs, janelaMs){
+    janelaMs=janelaMs||180000;
+    var evs=[], run=[];
+    function fecharRun(){
+      if(!run.length) return;
+      var pend=[], pendOc=false, locais=[];
+      run.forEach(function(m){
+        if(m.texto.length>0){
+          locais.push({autor:m.autor,data:m.data,hora:m.hora,ts:m.ts,texto:m.texto,arquivos:pend.concat(m.arquivos),oculta:m.oculta||pendOc});
+          pend=[]; pendOc=false;
+        } else { pend=pend.concat(m.arquivos); if(m.oculta) pendOc=true; }
+      });
+      if(pend.length||pendOc){
+        if(locais.length){ var u=locais[locais.length-1]; u.arquivos=u.arquivos.concat(pend); if(pendOc) u.oculta=true; }
+        else { var f=run[0]; locais.push({autor:f.autor,data:f.data,hora:f.hora,ts:f.ts,texto:'',arquivos:pend,oculta:pendOc}); }
+      }
+      evs.push.apply(evs,locais); run=[];
+    }
+    msgs.forEach(function(m){
+      var ult=run[run.length-1];
+      if(ult && (ult.autor!==m.autor || m.ts-ult.ts>janelaMs)) fecharRun();
+      run.push(m);
+    });
+    fecharRun();
+    evs.forEach(function(e){
+      var p=interpretar(e.texto);
+      for(var k in p) e[k]=p[k];
+      e.chave='WA'+hashStr(e.autor+'|'+e.data+' '+e.hora+'|'+e.texto+'|'+e.arquivos.length);
+    });
+    return evs;
+  }
+
+  function limparFrota(x){
+    x=String(x||'');
+    var par=x.match(/\((\d[\d.]*)\)/g);
+    var ns=(par?par.join(' '):x).replace(/(\d)\.(?=\d)/g,'$1').match(/\d{2,7}/g)||[];
+    var curtos=ns.filter(function(n){return n.length<=5;});
+    if(curtos.length) ns=curtos;
+    return ns.filter(function(n,i){return ns.indexOf(n)===i;}).join('/');
+  }
+  var ROT = /^(frota|faz(enda)?|fda|o\.?\s*s|os|ordem|h[aá]s?|[áa]rea|in[ií]cio|final|fim|t[eé]rmino|turno|obs|operador|data)\b/i;
+  function interpretar(t){
+    var r={os:[],fazenda:'',frota:'',ha:null,inicio:'',fim:'',turno:'',tipo:'OUTRO'};
+    if(!t) return r;
+    var linhas=t.split('\n').map(function(x){return x.trim();}).filter(Boolean);
+    var m;
+    // OS: números na MESMA linha do rótulo (não pula linha — a linha de baixo costuma ser a frota)
+    m=/(?:^|[^a-zà-ú])(?:o\.?[ \t]?s\.?|ordem(?:[ \t]+de[ \t]+servi[cç]o)?)[ \t]*(?:n[º°o.]*[ \t]*)?[:\-#]?[ \t]*((?:\d{3,7}(?:[ \t]*(?:[\/;,&\-]|\be\b)[ \t]*|[ \t]+)?)+)/im.exec(t);
+    if(m) r.os=(m[1].match(/\d{3,7}/g)||[]);
+    // FROTA: resto da linha. "3.33036(1009)" -> 1009 (número entre parênteses); "333035/1008" -> 1008 (descarta patrimônio de 6+ dígitos)
+    m=/(?:^|[^a-zà-ú])frotas?[ \t]*(?:n[º°o.]*[ \t]*)?[:\-#]?[ \t]*([^\n]*)/i.exec(t);
+    if(m) r.frota=limparFrota(m[1]);
+    linhas.forEach(function(L){
+      var f=/^(?:faz(?:enda)?|fda)\.?\s*[:\-]?\s*(.+)$/i.exec(L);
+      if(f && !r.fazenda) r.fazenda=f[1].trim();
+      var h=/(?:^|[^a-zà-ú])(?:h[aá]s?|[áa]rea)\s*(?:total)?\s*[:\-=]?\s*(\d+(?:[.,]\d+)*)/i.exec(L) || /(\d+(?:[.,]\d+)*)\s*h[aá]s?(?![a-zà-ú])/i.exec(L);
+      if(h && r.ha===null) r.ha=parseNum(h[1]);
+      var i=/in[ií]cio\s*[:\-]?\s*(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/i.exec(L); if(i) r.inicio=i[1];
+      var e=/(?:final|fim|t[eé]rmino)\s*[:\-]?\s*(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/i.exec(L); if(e) r.fim=e[1];
+      var tu=/turno\s*[:\-]?\s*([AB])\b/i.exec(L); if(tu) r.turno=tu[1].toUpperCase();
+    });
+    if(!r.frota){ // linha solta só com o número da frota (ex.: "1007")
+      for(var q=0;q<linhas.length;q++){ var lq=linhas[q]; if(/^\d{3,5}$/.test(lq) && r.os.indexOf(lq)<0){ r.frota=lq; break; } }
+    }
+    if(!r.fazenda && r.os.length){ // ex.: primeira linha "Medalha Milagrosa"
+      for(var k=0;k<linhas.length;k++){ var L=linhas[k]; if(!/\d/.test(L) && !ROT.test(L) && L.length>=3 && L.length<=40){ r.fazenda=L; break; } }
+    }
+    if(r.fim) r.tipo='FECHAMENTO';
+    else if(r.inicio) r.tipo='ABERTURA';
+    else if(r.os.length || r.ha!==null) r.tipo='LANCAMENTO';
+    return r;
+  }
+
+  // ---------- planilha de programação / fechamento ----------
+  function nh(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+  function dataISO(v){
+    if(v instanceof Date && !isNaN(v)) return v.getFullYear()+'-'+pad(v.getMonth()+1)+'-'+pad(v.getDate());
+    if(typeof v==='number' && v>20000 && v<80000){ var d=new Date(Math.round((v-25569)*86400000)); return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate()); }
+    var m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(String(v||'')); if(m){ var y=+m[3]; if(y<100) y+=2000; return y+'-'+pad(+m[2])+'-'+pad(+m[1]); }
+    return '';
+  }
+  function expandirFazendas(s){
+    var p=String(s||'').split(/\s*[,;\/]\s*/).filter(Boolean);
+    if(p.length<2) return p;
+    var base=p[0].replace(/\s+([IVXL]+|\d+)$/i,'');
+    return p.map(function(x,i){ return (i>0 && /^([IVXL]+|\d+)$/i.test(x)) ? base+' '+x : x; });
+  }
+  function lerPlanilha(rows){
+    var hi=-1, col={};
+    for(var i=0;i<Math.min(rows.length,30);i++){
+      var hs=(rows[i]||[]).map(nh);
+      if(hs.indexOf('OS')>=0 && (hs.indexOf('DATA')>=0 || hs.some(function(h){return h.indexOf('OPERADOR')===0;}))){ hi=i; break; }
+    }
+    if(hi<0) throw new Error('Não achei a linha de cabeçalho (precisa ter as colunas DATA e OS).');
+    var hs=rows[hi].map(nh);
+    function ach(f){ for(var j=0;j<hs.length;j++) if(f(hs[j])) return j; return -1; }
+    col.data=ach(function(h){return h==='DATA';});
+    col.operador=ach(function(h){return h.indexOf('OPERADOR')===0;});
+    col.frota=ach(function(h){return h.indexOf('FROTA')===0;});
+    col.turnoA=ach(function(h){return h==='TURNOA';});
+    col.turnoB=ach(function(h){return h==='TURNOB';});
+    col.turno=ach(function(h){return h==='TURNO';});
+    col.ha=ach(function(h){return h==='HA'||h==='AREA'||h==='PRODUCAO'||h==='HAAPLICADO';});
+    col.os=ach(function(h){return h==='OS';});
+    col.ativ=ach(function(h){return h.indexOf('ATIVIDADE')>=0;});
+    col.areaOS=ach(function(h){return h==='AREAOS';});
+    col.cod=ach(function(h){return h==='COD'||h==='CODFAZENDA'||h==='CODFAZ';});
+    col.faz=ach(function(h){return h==='FAZENDA';});
+    col.obs=ach(function(h){return h==='OBS';});
+    function g(r,c){ return c>=0 ? r[c] : ''; }
+    var osMap={}, lanc=[], avisos=[];
+    for(var r=hi+1;r<rows.length;r++){
+      var R=rows[r]||[]; var osRaw=g(R,col.os); if(osRaw===''||osRaw==null) continue;
+      var nums=String(osRaw).match(/\d{3,7}/g)||[]; if(!nums.length) continue;
+      var fazs=expandirFazendas(g(R,col.faz)), cods=String(g(R,col.cod)||'').split(/\s*[,;\/]\s*/).filter(Boolean);
+      var areaOS=parseNum(g(R,col.areaOS));
+      var data=dataISO(g(R,col.data));
+      nums.forEach(function(n,ix){
+        var o=osMap[n]||(osMap[n]={os:n,fazenda:'',fazenda_cod:'',atividade:'',area_os:'',data_abertura:'',obs:''});
+        var fz = fazs.length===nums.length ? fazs[ix] : (nums.length===1 || fazs.length===1 ? fazs.join(', ') : '');
+        var cd = cods.length===nums.length ? cods[ix] : (nums.length===1 || cods.length===1 ? cods.join(',') : '');
+        if(!o.fazenda && fz) o.fazenda=fz;
+        if(!o.fazenda_cod && cd) o.fazenda_cod=String(cd);
+        if(!o.atividade && g(R,col.ativ)!=='') o.atividade=String(g(R,col.ativ));
+        if(!o.area_os && nums.length===1 && areaOS) o.area_os=String(areaOS);
+        if(!o.data_abertura && data) o.data_abertura=data;
+        if(nums.length>1 && areaOS && !o.obs){ o.obs='Área do grupo '+nums.join('/')+': '+areaOS+' ha';
+          var av='OS agrupadas '+nums.join('/')+': área '+areaOS+' ha é do grupo — informe a área de cada OS depois.'; if(avisos.indexOf(av)<0) avisos.push(av); }
+      });
+      var oper=String(g(R,col.operador)||'').trim(), fro=String(g(R,col.frota)||'').trim();
+      var turnos=[];
+      if(col.turnoA>=0||col.turnoB>=0){
+        var a=parseNum(g(R,col.turnoA)), b=parseNum(g(R,col.turnoB));
+        if(a) turnos.push(['A',a]); if(b) turnos.push(['B',b]);
+      } else if(col.ha>=0){ var hv=parseNum(g(R,col.ha)); if(hv) turnos.push([String(g(R,col.turno)||'').trim().toUpperCase(),hv]); }
+      turnos.forEach(function(t){
+        lanc.push({os:nums.join('/'),data:data,operador:oper,frota:fro,turno:t[0],ha:t[1],obs:String(g(R,col.obs)||''),
+          chave:'PL'+hashStr([data,oper,fro,t[0],nums.join('/'),t[1]].join('|'))});
+      });
+    }
+    var os=Object.keys(osMap).map(function(k){ return osMap[k]; });
+    return {os:os,lanc:lanc,avisos:avisos,colunas:col};
+  }
+
+  return {lerChat:lerChat, agrupar:agrupar, interpretar:interpretar, lerPlanilha:lerPlanilha, parseNum:parseNum, hashStr:hashStr, dataISO:dataISO, expandirFazendas:expandirFazendas};
+})();
+/* ================= FIM LEITORES ================= */
+
+/* ================= CONTEXTO (programação + aprendizado) =================
+   Usa o que o portal já sabe para completar/corrigir o que o operador escreveu. */
+var Contexto = (function(){
+  function semAc(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().trim(); }
+  function chaveOp(s){ return semAc(String(s||'').replace(/^~\s*/,'')).split(/\s+/)[0]||''; }
+  function nFaz(s){ return semAc(normFazenda(s)).replace(/^FAZ(ENDA)?\s+/,'').replace(/[^A-Z0-9 ]/g,'').replace(/\s+/g,' ').trim(); }
+  function diaAntes(iso){ var d=new Date(iso+'T12:00:00'); d.setDate(d.getDate()-1); return d.toISOString().slice(0,10); }
+  // distância de edição com transposição (9568 x 9658 = 1)
+  function dist(a,b){
+    a=String(a); b=String(b); var m=a.length,n=b.length,d=[],i,j;
+    for(i=0;i<=m;i++){ d[i]=[i]; } for(j=0;j<=n;j++) d[0][j]=j;
+    for(i=1;i<=m;i++) for(j=1;j<=n;j++){
+      var c=a[i-1]===b[j-1]?0:1;
+      d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+c);
+      if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);
+    }
+    return d[m][n];
+  }
+  function simTxt(a,b){ a=nFaz(a); b=nFaz(b); if(!a||!b) return 0; if(a===b) return 1; if(a.indexOf(b)>=0||b.indexOf(a)>=0) return 0.85; var L=Math.max(a.length,b.length); return 1-dist(a,b)/L; }
+
+  function montar(osList, lancList, frotasCad){
+    var C={os:{}, frotas:{}, prog:{}, progFrota:{}, opFrota:{}, fazAlias:{}, patr:{}};
+    (frotasCad||[]).forEach(function(f){ if(f.frota) C.frotas[f.frota]=1; if(f.patrimonio) C.patr[String(f.patrimonio)]=f.frota; });
+    C.real={};
+    osList.forEach(function(o){ C.os[o.os]=o; if(o.area_os||o.atividade||o.fazenda_cod) C.real[o.os]=1; });
+    lancList.forEach(function(l){
+      if(l.status==='DESCARTADO') return;
+      var fr=String(l.frota||'').split('/').filter(Boolean);
+      fr.forEach(function(f){ if(/^\d{3,5}$/.test(f)) C.frotas[f]=1; });
+      var op=chaveOp(l.operador), oss=osNumeros(l.os);
+      if(l.origem==='PLANILHA' && l.data && op){
+        var k=l.data+'|'+op; var p=C.prog[k]||(C.prog[k]={frota:{},os:{}});
+        fr.forEach(function(f){p.frota[f]=1;}); oss.forEach(function(n){p.os[n]=1;});
+        fr.forEach(function(f){ var kf=l.data+'|'+f; var q=C.progFrota[kf]||(C.progFrota[kf]={}); oss.forEach(function(n){q[n]=1;}); });
+      }
+      // aprendizado: o que foi CONFIRMADO vira referência
+      if(l.status==='CONFIRMADO'){
+        if(op && fr.length===1){ var a=C.opFrota[op]||(C.opFrota[op]={}); a[fr[0]]=(a[fr[0]]||0)+1; }
+        if(l.texto && oss.length===1 && C.os[oss[0]] && C.os[oss[0]].fazenda){
+          var raw=Leitores.interpretar(l.texto).fazenda; if(raw) C.fazAlias[nFaz(raw)]=C.os[oss[0]].fazenda;
+        }
+      }
+    });
+    return C;
+  }
+  function progDe(C,data,op){
+    var r={frota:{},os:{}}; [data,diaAntes(data)].forEach(function(d){ var p=C.prog[d+'|'+op]; if(p){ for(var f in p.frota) r.frota[f]=1; for(var o in p.os) r.os[o]=1; } }); return r;
+  }
+  // ev: {data, autor, os:[], frota, fazenda, ha} -> devolve cópia ajustada + lista de notas
+  function sugerir(ev, C){
+    var r={os:(ev.os||[]).slice(), frota:ev.frota||'', fazenda:ev.fazenda||'', notas:[]};
+    // patrimônio (333034) ou patrimônio digitado errado (33034) -> número da frota (1010)
+    var pks=Object.keys(C.patr);
+    if(pks.length){
+      var frs=String(r.frota||'').split('/').filter(Boolean);
+      var acharPat=function(x){ if(C.patr[x]) return C.patr[x]; var p=pks.filter(function(k){ return Math.abs(k.length-x.length)<=1 && dist(k,x)===1; }); return p.length===1?C.patr[p[0]]:''; };
+      if(!frs.some(function(f){ return C.frotas[f]; })){
+        var nums=(String(ev.texto||'').replace(/(\d)\.(?=\d)/g,'$1').match(/\d{5,7}/g)||[]).concat(frs);
+        for(var q=0;q<nums.length;q++){ var fr=acharPat(nums[q]); if(fr){ r.notas.push('patrimônio '+nums[q]+' = frota '+fr); r.frota=fr; break; } }
+      }
+      r.os=r.os.filter(function(n){ var fr=acharPat(n); if(fr && !C.os[n]){ if(!r.frota||!C.frotas[r.frota]) r.frota=fr; r.notas.push(n+' é patrimônio da frota '+fr+', não OS'); return false; } return true; });
+    }
+    // fazenda sem rótulo: procura no texto um nome que já existe no cadastro
+    if(!r.fazenda && ev.texto){
+      var T=' '+nFaz(ev.texto)+' ', achou='';
+      Object.keys(C.os).forEach(function(n){ var f=nFaz(C.os[n].fazenda); if(f.length>=4 && T.indexOf(' '+f+' ')>=0 && f.length>achou.length) achou=f; });
+      for(var al in C.fazAlias){ if(al.length>=4 && T.indexOf(' '+al+' ')>=0 && al.length>achou.length) achou=al; }
+      if(achou){ r.fazenda=C.fazAlias[achou]||achou; r.notas.push('fazenda achada no texto'); }
+    }
+    var op=chaveOp(ev.autor), pr=progDe(C, ev.data||'', op);
+    var prOS=Object.keys(pr.os), prFr=Object.keys(pr.frota);
+    // 1) número que não é OS mas é frota conhecida
+    r.os=r.os.filter(function(n){
+      if(!C.os[n] && C.frotas[n]){ if(!r.frota) r.frota=n; r.notas.push(n+' é frota, não OS'); return false; } return true;
+    });
+    // 2) frota vazia: programação do dia -> histórico do operador
+    if(!r.frota){
+      if(prFr.length===1){ r.frota=prFr[0]; r.notas.push('frota '+r.frota+' pela programação'); }
+      else if(C.opFrota[op]){ var best=Object.keys(C.opFrota[op]).sort(function(a,b){return C.opFrota[op][b]-C.opFrota[op][a];})[0]; r.frota=best; r.notas.push('frota '+best+' (costuma usar)'); }
+    }
+    // candidatos de OS: programação do dia (operador ou frota) + OS da mesma fazenda
+    var cand={}; prOS.forEach(function(n){cand[n]=1;});
+    if(r.frota){ [ev.data, diaAntes(ev.data||'')].forEach(function(d){ var q=C.progFrota[d+'|'+r.frota]; if(q) for(var n in q) cand[n]=1; }); }
+    var fazAlvo = r.fazenda ? (C.fazAlias[nFaz(r.fazenda)] || null) : null;
+    Object.keys(C.real).forEach(function(n){ var o=C.os[n]; if(r.fazenda && o.fazenda && simTxt(o.fazenda, fazAlvo||r.fazenda)>=0.8) cand[n]=1; });
+    // 3) OS que não existe: troca por candidata parecida (erro de digitação)
+    var citadas=r.os.slice();
+    r.os=r.os.map(function(n){
+      if(C.real[n]) return n;
+      var livre=function(c){ return c!==n && citadas.indexOf(c)<0 && c.length===n.length && dist(c,n)===1; };
+      var perto=Object.keys(cand).filter(function(c){ return C.real[c] && livre(c); });
+      if(!perto.length) perto=Object.keys(C.real).filter(function(c){ return livre(c) && (!r.fazenda || simTxt(C.os[c].fazenda, fazAlvo||r.fazenda)>=0.8); });
+      // sem cadastro "oficial": compara com outras OS já citadas na mesma fazenda (ex.: Eduardo escreveu 9658, Lucas 9568)
+      if(!perto.length && r.fazenda && !C.os[n]) perto=Object.keys(C.os).filter(function(c){ return livre(c) && C.os[c].fazenda && simTxt(C.os[c].fazenda, fazAlvo||r.fazenda)>=0.8; });
+      if(perto.length===1){ citadas.push(perto[0]); r.notas.push('OS '+n+(C.os[n]?' parece digitada errada':' não existe')+' — provável '+perto[0]); return perto[0]; }
+      if(!C.os[n]) r.notas.push('OS '+n+' não está cadastrada'); else r.notas.push('OS '+n+' não veio da programação — confira'); return n;
+    }).filter(function(n,i,a){ return a.indexOf(n)===i; });
+    // 4) sem OS: se a programação do dia aponta uma só
+    if(!r.os.length){
+      var okFaz=function(n){ return !r.fazenda || !C.os[n] || !C.os[n].fazenda || simTxt(C.os[n].fazenda, fazAlvo||r.fazenda)>=0.8; };
+      var doDia=prOS.slice(); if(r.frota){ [ev.data, diaAntes(ev.data||'')].forEach(function(d){ var q=C.progFrota[d+'|'+r.frota]; if(q) for(var n in q) if(doDia.indexOf(n)<0) doDia.push(n); }); }
+      var c=doDia.filter(okFaz);
+      if(!c.length) c=Object.keys(cand).filter(okFaz);
+      if(c.length===1){ r.os=[c[0]]; r.notas.push('OS '+c[0]+' pela programação do dia'); }
+      else if(c.length>1 && c.length<=4) r.notas.push('programação do dia: '+c.join(', '));
+    }
+    // 5) fazenda pelo cadastro da OS (padroniza o nome)
+    if(r.os.length && C.os[r.os[0]] && C.os[r.os[0]].fazenda){ r.fazenda=C.os[r.os[0]].fazenda; }
+    else if(fazAlvo){ r.fazenda=fazAlvo; }
+    return r;
+  }
+  return {montar:montar, sugerir:sugerir, dist:dist, simTxt:simTxt, chaveOp:chaveOp};
+})();
+
+/* ================= MODO DEMO (fora do Apps Script) =================
+   Mesmas regras do CORE, guardando tabelas no navegador. Arquivos só ficam na memória. */
+var Mock = (function(){
+  var CH='portal_mapas_demo_v1', T={}, FILES={}, nid=1;
+  function vazio(){ var t={}; for(var k in ABAS) t[k]=[]; return t; }
+  function carregar(){ try{ var j=typeof localStorage!=='undefined' && localStorage.getItem(CH); T=j?JSON.parse(j):vazio(); }catch(e){ T=vazio(); } for(var k in ABAS) if(!T[k]) T[k]=[]; }
+  function gravar(){ try{ if(typeof localStorage!=='undefined') localStorage.setItem(CH, JSON.stringify(T)); }catch(e){} }
+  function pad(n){return (n<10?'0':'')+n;}
+  var S = {
+    ler: function(a){ return T[a].map(function(o,i){ var c={}; for(var k in o) c[k]=o[k]; c._row=i+2; return c; }); },
+    inserir: function(a,objs){ objs.forEach(function(o){ var c={}; ABAS[a].forEach(function(k){ c[k]=o[k]==null?'':String(o[k]); }); T[a].push(c); }); gravar(); },
+    atualizar: function(a,o){ var c={}; ABAS[a].forEach(function(k){ c[k]=o[k]==null?'':String(o[k]); }); T[a][o._row-2]=c; gravar(); },
+    remover: function(a,o){ T[a].splice(o._row-2,1); gravar(); },
+    agora: function(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); },
+    hoje: function(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); },
+    ontem: function(){ var d=new Date(Date.now()-864e5); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); },
+    token: function(ch){ return 'demo'+Leitores.hashStr('segredo|'+ch); },
+    uuid: function(){ return 'id'+Date.now().toString(36)+(nid++).toString(36); },
+    pasta: function(os,nome,id){ return id||('pasta_'+os); },
+    salvarArquivo: function(pid,nome,mime,b64){ var id='f'+(nid++)+Date.now().toString(36); FILES[id]={mime:mime,b64:b64,nome:nome}; return {file_id:id,tamanho:Math.round(b64.length*0.75)}; },
+    lixeira: function(id){ delete FILES[id]; },
+    thumb: function(id){ var f=FILES[id]; return f && /^image\//.test(f.mime) ? 'data:'+f.mime+';base64,'+f.b64 : ''; }
+  };
+  carregar();
+  if(!T.FROTAS.length) T.FROTAS=FROTAS_INICIAIS.map(function(f){ var c={}; for(var k in f) c[k]=f[k]; return c; });
+  var core = CriarCore(S);
+  var U = {email:'demo@local', nome:'Modo demo', papel:'ADMIN'};
+  return {
+    S:S, FILES:FILES,
+    call: function(acao,d){
+      return new Promise(function(res,rej){
+        setTimeout(function(){
+          try{ var fn=core.A[acao]; if(!fn) throw new Error('Ação desconhecida: '+acao); res(JSON.parse(JSON.stringify(fn(JSON.parse(JSON.stringify(d||{})),U)))); }
+          catch(e){ rej(e); }
+        }, 60);
+      });
+    },
+    op: function(acao,d){
+      return new Promise(function(res,rej){ setTimeout(function(){ try{ var fn=core.OP[acao]; if(!fn) throw new Error('Ação desconhecida'); res(JSON.parse(JSON.stringify(fn(JSON.parse(JSON.stringify(d||{})))))); }catch(e){ rej(e); } }, 120); });
+    },
+    zerar: function(){ T=vazio(); T.FROTAS=FROTAS_INICIAIS.slice(); gravar(); },
+    arquivo: function(id){ return FILES[id]; }
+  };
+})();
+
+
+var DEMO = !API_URL;
+var CH = 'apontamento_v1';
+var E = carregarEstado();
+var sincronizando = false, online = null;
+
+function carregarEstado(){ try{ return JSON.parse(localStorage.getItem(CH))||{}; }catch(e){ return {}; } }
+function gravar(){ try{ localStorage.setItem(CH, JSON.stringify(E)); }catch(e){} }
+function $(s){ return document.querySelector(s); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function nb(v){ var n=parseFloat(String(v==null?'':v).replace(',','.')); return isNaN(n)?null:n; }
+function fn(v){ var n=nb(v); return n===null?'—':n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function pad(n){ return (n<10?'0':'')+n; }
+function hoje(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function agoraHM(){ var d=new Date(); return pad(d.getHours())+':'+pad(d.getMinutes()); }
+function fd(s){ var m=/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}))?/.exec(s||''); return m?m[3]+'/'+m[2]+'/'+m[1]+(m[4]?' '+m[4]:''):(s||''); }
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+function ocupado(t){ var c=$('#carreg'); if(t===false){ c.classList.remove('on'); return; } $('#carreg-t').textContent=t||'Aguarde…'; c.classList.add('on'); }
+function setNet(v){ online=v; var n=$('#net'); n.textContent=v?'online':'sem sinal'; n.className='net'+(v?'':' off'); }
+
+/* ---------- fotos no IndexedDB (podem ser grandes demais para o localStorage) ---------- */
+var IDB=null;
+function idb(){ return IDB||(IDB=new Promise(function(res,rej){ var r=indexedDB.open('apontamento_fotos',1); r.onupgradeneeded=function(){ r.result.createObjectStore('f'); }; r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); }; })); }
+async function fotoPut(k,v){ var db=await idb(); return new Promise(function(res,rej){ var t=db.transaction('f','readwrite'); t.objectStore('f').put(v,k); t.oncomplete=res; t.onerror=function(){ rej(t.error); }; }); }
+async function fotoGet(k){ var db=await idb(); return new Promise(function(res){ var q=db.transaction('f').objectStore('f').get(k); q.onsuccess=function(){ res(q.result||null); }; q.onerror=function(){ res(null); }; }); }
+async function fotoDel(k){ var db=await idb(); return new Promise(function(res){ var t=db.transaction('f','readwrite'); t.objectStore('f').delete(k); t.oncomplete=res; t.onerror=res; }); }
+
+/* ---------- servidor ---------- */
+async function api(acao, d){
+  if(DEMO){ var r=await Mock.op(acao, d); setNet(true); return r; }
+  var ctrl=new AbortController(), tm=setTimeout(function(){ ctrl.abort(); }, 40000);
+  var resp;
+  try{
+    resp=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({acao:acao},d||{})),signal:ctrl.signal,redirect:'follow'});
+  }catch(e){ setNet(false); var x=new Error('SEM_SINAL'); x.rede=true; throw x; }
+  finally{ clearTimeout(tm); }
+  setNet(true);
+  var j; try{ j=await resp.json(); }catch(e){ throw new Error('Resposta inválida do servidor ('+resp.status+').'); }
+  if(!j.ok) throw new Error(j.erro||'Erro no servidor');
+  return j.r;
+}
+function auth(){ return {tel:E.tel, token:E.token}; }
+function naoAutorizado(e){ return /NAO_AUTORIZADO/.test(e&&e.message||''); }
+function sair(){ if(pendentes().length && !confirm('Há apontamentos esperando sinal. Se sair, eles continuam guardados neste celular. Sair mesmo?')) return; delete E.token; gravar(); tela(); }
+
+async function atualizarDados(silencioso){
+  if(!E.token) return;
+  try{ var d=await api('opDados', auth()); E.dados=d; E.nome=d.nome; gravar(); if(!silencioso) tela(); }
+  catch(e){ if(naoAutorizado(e)){ delete E.token; gravar(); alert(e.message.replace('NAO_AUTORIZADO: ','')); tela(); } }
+}
+
+/* ---------- fila de envio ---------- */
+function pendentes(){ return (E.hist||[]).filter(function(h){ return h.status==='pendente'; }); }
+async function sincronizar(){
+  if(sincronizando || !E.token) return;
+  var ps=pendentes(); if(!ps.length){ return; }
+  sincronizando=true; renderPendBanner();
+  try{
+    for(var i=0;i<ps.length;i++){
+      var h=ps[i], foto=await fotoGet(h.uid);
+      try{
+        var r=await api('opEnviar', Object.assign(auth(), {envio:{uid:h.uid,os:h.os,frota:h.frota,ha:h.ha,data:h.data,hora:h.hora,turno:h.turno,obs:h.obs,fazenda:h.fazenda,foto:foto}}));
+        h.status=r.status==='A_CONFERIR'?'conferir':'enviado'; h.enviadoEm=new Date().toISOString(); h.real=r.real; h.area=r.area; if(r.fazenda) h.fazenda=r.fazenda;
+        atualizarOSLocal(h.os, r.real, r.area, r.fazenda);
+        await fotoDel(h.uid);   // já está no Drive
+        h.temFoto=!!foto;
+        gravar(); if(tela.atual==='inicio'||tela.atual==='feito') tela();
+      }catch(e){
+        if(e.rede){ break; }               // sem sinal: tenta depois, na ordem
+        if(naoAutorizado(e)){ delete E.token; gravar(); alert(e.message.replace('NAO_AUTORIZADO: ','')); tela(); break; }
+        h.status='erro'; h.erro=e.message; gravar();
+      }
+    }
+  } finally { sincronizando=false; renderPendBanner(); }
+  if(online) atualizarDados(true);
+}
+function atualizarOSLocal(n, real, area, faz){
+  if(!E.dados) return; var o=(E.dados.os||[]).find(function(x){return x.os===n;});
+  if(o){ if(real!==undefined) o.real=real; if(area) o.area=area; } else E.dados.os.push({os:n,fazenda:faz||'',area:area||null,real:real||0});
+  gravar();
+}
+// realizado = último valor do servidor + o que ainda está na fila deste celular
+function realLocal(n){
+  var o=E.dados&&(E.dados.os||[]).find(function(x){return x.os===n;}), base=o?(o.real||0):0;
+  pendentes().forEach(function(h){ if(h.os===n) base+=nb(h.ha)||0; });
+  return Math.round(base*100)/100;
+}
+function osInfo(n){ return E.dados&&(E.dados.os||[]).find(function(x){return x.os===n;})||null; }
+function frotaInfo(f){ return E.dados&&(E.dados.frotas||[]).find(function(x){return x.frota===f;})||null; }
+
+/* ---------- foto: reduz e carimba OS/data/frota ---------- */
+async function prepararFoto(file, carimbo){
+  var img;
+  try{ img=await createImageBitmap(file); }
+  catch(e){ img=await new Promise(function(res,rej){ var i=new Image(); i.onload=function(){res(i);}; i.onerror=rej; i.src=URL.createObjectURL(file); }); }
+  var max=1400, k=Math.min(1,max/Math.max(img.width,img.height));
+  var c=document.createElement('canvas'); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+  var g=c.getContext('2d'); g.drawImage(img,0,0,c.width,c.height);
+  var fs=Math.max(16,Math.round(c.width/42)); g.font='600 '+fs+'px system-ui,sans-serif';
+  var pad2=Math.round(fs*.5), hT=fs+pad2*2;
+  g.fillStyle='rgba(0,0,0,.6)'; g.fillRect(0,c.height-hT,c.width,hT);
+  g.fillStyle='#fff'; g.textBaseline='middle'; g.fillText(carimbo, pad2, c.height-hT/2);
+  var blob=await new Promise(function(res){ c.toBlob(res,'image/jpeg',0.78); });
+  var ab=await blob.arrayBuffer(), b=new Uint8Array(ab), s='';
+  for(var i=0;i<b.length;i+=0x8000) s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));
+  var h=''; try{ var dg=await crypto.subtle.digest('SHA-256',ab); h=Array.prototype.map.call(new Uint8Array(dg),function(x){return ('0'+x.toString(16)).slice(-2);}).join(''); }catch(e){}
+  return {b64:btoa(s), mime:'image/jpeg', hash:h, url:URL.createObjectURL(blob)};
+}
+
+/* ---------- extrato para o WhatsApp ---------- */
+function textoExtrato(h){
+  var f=frotaInfo(h.frota), o=osInfo(h.os), area=h.area||(o&&o.area), real=h.status==='pendente'?realLocal(h.os):(h.real!==undefined?h.real:realLocal(h.os));
+  var L=['✅ APLICAÇÃO – OS '+h.os+(h.fazenda?' · '+h.fazenda:''),
+    'Frota '+h.frota+(f&&f.modelo?' ('+f.modelo+')':'')+' · '+(E.nome||'')+(h.turno?' · Turno '+h.turno:''),
+    'Data '+fd(h.data)+(h.hora?' '+h.hora:''),
+    'Hoje: '+fn(h.ha)+' ha'];
+  if(area) L.push('OS: '+fn(real)+' de '+fn(area)+' ha ('+Math.round(real/area*100)+'%)'+(real<area?' · faltam '+fn(area-real)+' ha':' · concluída'));
+  if(h.obs) L.push('Obs: '+h.obs);
+  if(h.status==='pendente') L.push('(aguardando sinal para registrar no portal)');
+  return L.join('\n');
+}
+async function extrato(id){
+  var h=(E.hist||[]).find(function(x){return x.uid===id;}); if(!h) return;
+  var txt=textoExtrato(h);
+  try{
+    var foto=await fotoGet(h.uid);
+    if(foto && navigator.canShare){
+      var bin=atob(foto.b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+      var file=new File([u],'OS_'+h.os+'_'+h.data+'.jpg',{type:'image/jpeg'});
+      if(navigator.canShare({files:[file]})){ await navigator.share({files:[file], text:txt}); return; }
+    }
+    if(navigator.share){ await navigator.share({text:txt}); return; }
+  }catch(e){ if(e && e.name==='AbortError') return; }
+  location.href='https://wa.me/?text='+encodeURIComponent(txt);
+}
+
+/* ================= TELAS ================= */
+function tela(nome, arg){
+  if(!nome) nome = !E.token ? 'login' : 'inicio';
+  tela.atual=nome;
+  $('#h-nome').textContent = E.token && E.nome ? E.nome : 'Apontamento de Aplicação';
+  ({login:tLogin, inicio:tInicio, novo:tNovo, feito:tFeito}[nome])(arg);
+  window.scrollTo(0,0);
+}
+
+function tLogin(){
+  $('#app').innerHTML='<h2>Entrar</h2><div class="card"><p style="margin-top:0">Digite o número do seu celular, com DDD. Só precisa fazer isso uma vez.</p>'+
+    '<label class="l">Celular</label><input id="tel" class="big" inputmode="tel" placeholder="(34) 99999-0000" value="'+esc(E.tel?fmtTel(E.tel):'')+'">'+
+    '<div id="msg"></div><br><button class="btn p" id="entrar">Entrar</button></div>'+
+    '<p class="sub">Se não conseguir entrar, peça ao responsável para cadastrar seu número.</p>';
+  var t=$('#tel'); t.addEventListener('input',function(){ var p=t.selectionStart; t.value=fmtTel(t.value); });
+  $('#entrar').onclick=async function(){
+    var tel=t.value.replace(/\D/g,''); if(tel.length<10) return $('#msg').innerHTML='<div class="erro">Digite o DDD e o número.</div>';
+    ocupado('Entrando…');
+    try{ var r=await api('opLogin',{tel:tel}); E.tel=r.tel; E.token=r.token; E.nome=r.nome; gravar(); ocupado('Baixando OS…'); await atualizarDados(true); ocupado(false); tela('inicio'); }
+    catch(e){ ocupado(false); $('#msg').innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal agora. Para entrar pela primeira vez precisa de internet.':e.message.replace('NAO_AUTORIZADO: ',''))+'</div>'; }
+  };
+}
+function fmtTel(v){ var d=String(v||'').replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'').slice(0,11); if(d.length<=2) return d; if(d.length<=6) return '('+d.slice(0,2)+') '+d.slice(2); if(d.length<=10) return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6); return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7); }
+
+function renderPendBanner(){
+  var b=$('#pend'); if(!b) return; var n=pendentes().length;
+  b.innerHTML = n ? '<div class="aviso"><b>'+n+' apontamento(s) esperando sinal.</b> Eles ficam guardados e vão sozinhos quando pegar internet.<br><br><button class="btn s" onclick="sincronizar()" '+(sincronizando?'disabled':'')+'>'+(sincronizando?'Enviando…':'Enviar agora')+'</button></div>' : '';
+}
+function tInicio(){
+  var hs=(E.hist||[]).slice(-25).reverse();
+  var h='<div id="pend"></div><button class="btn p" style="font-size:20px;padding:20px" onclick="tela(\'novo\')">＋ Novo apontamento</button><br>';
+  var prog=(E.dados&&E.dados.prog||[]).filter(function(p){return p.data===hoje();});
+  if(prog.length) h+='<div class="card"><b>Sua programação de hoje</b>'+prog.map(function(p){ var o=osInfo(p.os[0]); return '<div class="info">OS <b>'+esc(p.os.join('/'))+'</b>'+(o&&o.fazenda?' · '+esc(o.fazenda):'')+' · frota '+esc(p.frota)+(p.turno?' · turno '+esc(p.turno):'')+'</div>'; }).join('')+'</div>';
+  h+='<div class="card"><b>Meus apontamentos</b>';
+  if(!hs.length) h+='<div class="info">Nenhum ainda.</div>';
+  hs.forEach(function(x){
+    var st={enviado:['env','enviado'],conferir:['conf','enviado · conferir OS'],pendente:['pend','esperando sinal'],erro:['err','erro']}[x.status]||['pend',x.status];
+    h+='<div class="hist"><div class="t"><b>OS '+esc(x.os)+'</b> · '+fn(x.ha)+' ha<small>'+fd(x.data)+' '+esc(x.hora||'')+' · frota '+esc(x.frota)+(x.fazenda?' · '+esc(x.fazenda):'')+'</small>'+
+      (x.status==='erro'?'<small style="color:var(--erro)">'+esc(x.erro)+' <a href="#" onclick="tentarDeNovo(\''+x.uid+'\');return false">tentar de novo</a> · <a href="#" onclick="excluirHist(\''+x.uid+'\');return false">excluir</a></small>':'')+
+      '</div><span class="st '+st[0]+'">'+st[1]+'</span><button class="btn s" onclick="extrato(\''+x.uid+'\')" title="Mandar extrato no WhatsApp">📤</button></div>';
+  });
+  h+='</div><p class="sub">'+(E.dados&&E.dados.em?'OS atualizadas em '+fd(E.dados.em):'OS ainda não baixadas')+' · <a href="#" onclick="ocupado(\'Atualizando…\');atualizarDados().then(function(){ocupado(false);});return false">atualizar</a> · <a href="#" onclick="sair();return false">sair</a></p>';
+  $('#app').innerHTML=h; renderPendBanner();
+}
+function tentarDeNovo(id){ var h=E.hist.find(function(x){return x.uid===id;}); h.status='pendente'; delete h.erro; gravar(); tela('inicio'); sincronizar(); }
+async function excluirHist(id){ if(!confirm('Excluir este apontamento deste celular? (não foi registrado no portal)')) return; E.hist=E.hist.filter(function(x){return x.uid!==id;}); await fotoDel(id); gravar(); tela('inicio'); }
+
+var F={};
+function tNovo(){
+  var prog=(E.dados&&E.dados.prog||[]).filter(function(p){return p.data===hoje();});
+  if(!prog.length) prog=(E.dados&&E.dados.prog||[]);
+  F={os:'', frota:E.ultFrota||'', turno:'', data:hoje(), foto:null};
+  if(prog.length===1){ F.os=prog[0].os[0]||''; F.frota=prog[0].frota||F.frota; F.turno=prog[0].turno||''; }
+  var frotas=(E.dados&&E.dados.frotas)||[];
+  var h='<h2>Novo apontamento</h2><div class="card">';
+  if(prog.length>1 || (prog.length===1 && prog[0].os.length>1)){
+    h+='<label class="l" style="margin-top:0">Programação</label><div class="chips">'+prog.map(function(p,i){ return p.os.map(function(n){ var o=osInfo(n); return '<div class="chip" data-prog="'+i+'" data-os="'+esc(n)+'">OS '+esc(n)+'<small>'+esc(o&&o.fazenda||'')+' · frota '+esc(p.frota)+'</small></div>'; }).join(''); }).join('')+'</div>';
+  }
+  h+='<label class="l">Número da OS</label><input id="f-os" class="big" inputmode="numeric" list="dl-os" value="'+esc(F.os)+'" placeholder="0000"><datalist id="dl-os">'+((E.dados&&E.dados.os)||[]).map(function(o){return '<option value="'+esc(o.os)+'">'+esc(o.fazenda||'')+'</option>';}).join('')+'</datalist><div id="os-info"></div>';
+  h+='<label class="l">Frota</label><div class="chips" id="frotas">'+(frotas.length?frotas.map(function(f){ return '<div class="chip" data-frota="'+esc(f.frota)+'"><b>'+esc(f.frota)+'</b><small>'+esc(f.modelo||'')+(f.patrimonio?' · '+esc(f.patrimonio):'')+'</small></div>'; }).join(''):'<input id="f-frota-txt" inputmode="numeric" placeholder="número da frota">')+'</div>';
+  h+='<label class="l">Hectares aplicados</label><input id="f-ha" class="big" inputmode="decimal" placeholder="0,00">';
+  h+='<div style="display:flex;gap:10px"><div style="flex:1"><label class="l">Data</label><input id="f-data" type="date" value="'+F.data+'"></div><div style="flex:1"><label class="l">Turno</label><div class="seg">'+['A','B','C'].map(function(t){return '<div class="chip" data-turno="'+t+'">'+t+'</div>';}).join('')+'</div></div></div>';
+  h+='<label class="l">Foto da tela do monitor</label><label class="btn" for="f-foto" id="f-foto-btn">📷 Tirar foto</label><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="f-foto-prev"></div>';
+  h+='<label class="l">Observação (opcional)</label><input id="f-obs" placeholder="ex.: restante feito pela frota 1008">';
+  h+='<div id="f-msg"></div><br><button class="btn p" id="f-env">Salvar e enviar</button><button class="btn" onclick="tela(\'inicio\')">Cancelar</button></div>';
+  $('#app').innerHTML=h;
+  function marcar(){
+    document.querySelectorAll('[data-frota]').forEach(function(c){ c.classList.toggle('on', c.getAttribute('data-frota')===F.frota); });
+    document.querySelectorAll('[data-turno]').forEach(function(c){ c.classList.toggle('on', c.getAttribute('data-turno')===F.turno); });
+    document.querySelectorAll('[data-os]').forEach(function(c){ c.classList.toggle('on', c.getAttribute('data-os')===F.os); });
+  }
+  function infoOS(){
+    var n=$('#f-os').value.replace(/\D/g,''); F.os=n; var o=osInfo(n), box=$('#os-info');
+    if(!n){ box.innerHTML=''; marcar(); return; }
+    if(!o){ box.innerHTML='<div class="aviso">OS '+esc(n)+' não está na lista de OS abertas. Pode enviar — o escritório confere.</div>'; marcar(); return; }
+    var real=realLocal(n), area=o.area;
+    box.innerHTML='<div class="info"><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</div>'+
+      (area?'<div class="prog"><i style="width:'+Math.min(100,Math.round(real/area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(real)+'</b> de '+fn(area)+' ha · '+(real<area?'faltam <b>'+fn(area-real)+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado até agora: <b>'+fn(real)+' ha</b></div>');
+    marcar();
+  }
+  $('#f-os').addEventListener('input', infoOS);
+  document.querySelectorAll('[data-prog]').forEach(function(c){ c.onclick=function(){ var p=prog[+c.getAttribute('data-prog')]; $('#f-os').value=c.getAttribute('data-os'); F.frota=p.frota||F.frota; F.turno=p.turno||F.turno; infoOS(); }; });
+  document.querySelectorAll('[data-frota]').forEach(function(c){ c.onclick=function(){ F.frota=c.getAttribute('data-frota'); marcar(); }; });
+  document.querySelectorAll('[data-turno]').forEach(function(c){ c.onclick=function(){ F.turno=F.turno===c.getAttribute('data-turno')?'':c.getAttribute('data-turno'); marcar(); }; });
+  $('#f-foto').onchange=function(){ var f=this.files[0]; if(!f) return; F.fotoFile=f; $('#f-foto-prev').innerHTML='<img class="foto" src="'+URL.createObjectURL(f)+'">'; $('#f-foto-btn').textContent='📷 Trocar foto'; };
+  $('#f-env').onclick=salvarNovo;
+  infoOS(); marcar();
+}
+async function salvarNovo(){
+  var msg=$('#f-msg'), os=$('#f-os').value.replace(/\D/g,''), ha=nb($('#f-ha').value), data=$('#f-data').value||hoje();
+  if($('#f-frota-txt')) F.frota=$('#f-frota-txt').value.replace(/\D/g,'');
+  var falta=[]; if(!/^\d{3,7}$/.test(os)) falta.push('a OS'); if(!F.frota) falta.push('a frota'); if(!(ha>0)) falta.push('os hectares');
+  if(falta.length){ msg.innerHTML='<div class="erro">Falta informar '+falta.join(', ')+'.</div>'; return; }
+  if(!F.fotoFile && !confirm('Enviar sem foto do monitor? A foto comprova a aplicação.')) return;
+  var o=osInfo(os), h={uid:uid(), os:os, fazenda:o&&o.fazenda||'', frota:F.frota, ha:ha, data:data, hora:agoraHM(), turno:F.turno, obs:$('#f-obs').value.trim(), status:'pendente', criado:new Date().toISOString()};
+  ocupado('Salvando…');
+  try{
+    if(F.fotoFile){ var ft=await prepararFoto(F.fotoFile, 'OS '+os+(h.fazenda?' '+h.fazenda:'')+' · frota '+h.frota+' · '+fd(data)+' '+h.hora+' · '+(E.nome||'')); await fotoPut(h.uid,{b64:ft.b64,mime:ft.mime,hash:ft.hash}); h.temFoto=true; }
+  }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">Não consegui processar a foto: '+esc(e.message)+'</div>'; return; }
+  E.hist=(E.hist||[]).concat([h]).slice(-200); E.ultFrota=F.frota; gravar();
+  ocupado(false); tela('feito', h.uid);
+  sincronizar();
+}
+function tFeito(id){
+  var h=(E.hist||[]).find(function(x){return x.uid===id;}); if(!h) return tela('inicio');
+  var o=osInfo(h.os), area=h.area||(o&&o.area), real=h.status==='pendente'?realLocal(h.os):(h.real!==undefined?h.real:realLocal(h.os));
+  var st= h.status==='pendente' ? '<div class="aviso"><b>Salvo no celular.</b> '+(sincronizando?'Enviando…':'Sem sinal agora — vai enviar sozinho quando pegar internet.')+'</div>'
+        : h.status==='erro' ? '<div class="erro">'+esc(h.erro)+'</div>'
+        : '<div class="ok"><b>Registrado no portal.</b>'+(h.status==='conferir'?' A OS vai ser conferida pelo escritório.':'')+'</div>';
+  $('#app').innerHTML='<h2>Apontamento</h2>'+st+'<div class="card"><b style="font-size:20px">OS '+esc(h.os)+'</b>'+(h.fazenda?' · '+esc(h.fazenda):'')+
+    '<div class="info">Frota '+esc(h.frota)+' · '+fn(h.ha)+' ha · '+fd(h.data)+' '+esc(h.hora)+(h.turno?' · turno '+esc(h.turno):'')+'</div>'+
+    (area?'<div class="prog"><i style="width:'+Math.min(100,Math.round(real/area*100))+'%"></i></div><div class="info">OS: <b>'+fn(real)+'</b> de '+fn(area)+' ha · '+(real<area?'faltam <b>'+fn(area-real)+' ha</b>':'<b>concluída</b>')+'</div>':'')+
+    '</div><button class="btn w" onclick="extrato(\''+h.uid+'\')">Mandar extrato no WhatsApp</button><button class="btn p" onclick="tela(\'novo\')">Novo apontamento</button><button class="btn" onclick="tela(\'inicio\')">Início</button>';
+}
+
+/* ---------- partida ---------- */
+if(DEMO){
+  $('#demo').style.display='block';
+  if(!Mock.S.ler('OPERADORES').length){
+    Mock.S.inserir('OPERADORES',[{telefone:'34999990000',nome:'OPERADOR TESTE',ativo:'SIM'}]);
+    Mock.S.inserir('OS',[{os:'9658',fazenda:'MOEDA',fazenda_cod:'211',area_os:'82.34',status:'EM_EXECUCAO'},{os:'9794',fazenda:'BELA VISTA',fazenda_cod:'20',area_os:'82.34',status:'ABERTA'}]);
+    Mock.S.inserir('LANC',[{id:'p1',os:'9658',tipo:'LANCAMENTO',data:Mock.S.hoje(),operador:'OPERADOR TESTE',frota:'1007',turno:'A',ha:'20',origem:'PLANILHA',status:'CONFIRMADO'},
+                           {id:'p2',os:'9658',tipo:'LANCAMENTO',data:Mock.S.ontem(),operador:'OUTRO',frota:'1009',ha:'15.2',origem:'OPERADOR',status:'CONFIRMADO'}]);
+  }
+}
+setNet(navigator.onLine!==false);
+window.addEventListener('online', function(){ setNet(true); sincronizar(); });
+window.addEventListener('offline', function(){ setNet(false); });
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible'){ sincronizar(); if(E.token) atualizarDados(true); } });
+setInterval(function(){ if(pendentes().length) sincronizar(); }, 60000);
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(function(){});
+tela();
+if(E.token){ sincronizar(); atualizarDados(true).then(function(){ if(tela.atual==='inicio') tela('inicio'); }); }
+</script>
+</body>
+</html>
