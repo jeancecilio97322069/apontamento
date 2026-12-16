@@ -858,7 +858,7 @@ async function sincronizar(){
         atualizarOSLocal(h.os, r.real, r.area, r.fazenda);
         await fotoDel(h.uid);   // já está no Drive
         h.temFoto=!!foto;
-        gravar(); if(tela.atual==='inicio'||tela.atual==='feito') tela();
+        gravar(); if(tela.atual==='inicio'||tela.atual==='feito') tela(tela.atual, tela.arg);   // atualiza a tela atual, sem trocar de tela
       }catch(e){
         if(e.rede){ break; }               // sem sinal: tenta depois, na ordem
         if(naoAutorizado(e)){ delete E.token; gravar(); alert(e.message.replace('NAO_AUTORIZADO: ','')); tela(); break; }
@@ -931,7 +931,7 @@ async function extrato(id){
 /* ================= TELAS ================= */
 function tela(nome, arg){
   if(!nome) nome = !E.token ? 'login' : 'inicio';
-  tela.atual=nome;
+  tela.atual=nome; tela.arg=arg;
   $('#h-nome').textContent = E.token && E.nome ? E.nome : 'Apontamento de Aplicação';
   ({login:tLogin, inicio:tInicio, novo:tNovo, feito:tFeito}[nome])(arg);
   window.scrollTo(0,0);
