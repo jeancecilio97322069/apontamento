@@ -23,6 +23,7 @@ h2{font-size:20px;margin:6px 0 12px}
 .card{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:14px;margin-bottom:12px}
 label.l{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px;font-weight:600}
 input,select,textarea{font:inherit;font-size:18px;width:100%;padding:12px;border:1.5px solid var(--borda);border-radius:10px;background:#fff;color:var(--txt)}
+input[type=date]{min-width:0;font-size:16px;padding:12px 8px}
 input:focus,textarea:focus{outline:none;border-color:var(--verde2);box-shadow:0 0 0 3px #cfe5d2}
 .big{font-size:26px;font-weight:700;letter-spacing:1px;text-align:center}
 .btn{display:block;width:100%;font:inherit;font-size:18px;font-weight:600;padding:15px;border-radius:12px;border:1.5px solid var(--borda);background:#fff;color:var(--txt);cursor:pointer;text-align:center;text-decoration:none}
@@ -75,7 +76,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbxRvUE_okhmSOsbx0-ar1h_Ux
        pasta, salvarArquivo, lixeira, thumb
 */
 var ABAS = {
-  OS: ['os','fazenda_cod','fazenda','atividade','area_os','area_pg','data_abertura','status','obs','pasta_id','criado_por','criado_em','atualizado_por','atualizado_em','talhoes'],
+  OS: ['os','fazenda_cod','fazenda','atividade','area_os','area_pg','data_abertura','status','obs','pasta_id','criado_por','criado_em','atualizado_por','atualizado_em','talhoes','inicio_prev','final_prev','frente','processo','subprocesso','centro_custo','grupo','bloco','requisitante'],
   LANC: ['id','os','tipo','data','hora','operador','frota','turno','ha','origem','autor_msg','texto','status','chave','obs','criado_por','criado_em','conferido_por','conferido_em'],
   ARQ: ['id','os','tipo','nome','file_id','mime','tamanho','hash','lanc_id','enviado_por','enviado_em','usina_em','usina_por','usina_obs','reenvios'],
   LOG: ['quando','quem','acao','os','detalhe'],
@@ -428,7 +429,8 @@ function CriarCore(S){
       var real={}; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO') real[l.os]=(real[l.os]||0)+num(l.ha); });
       var os=S.ler('OS').filter(function(o){ return o.status!=='PAGA' && o.status!=='ENVIADA'; }).map(function(o){
         return {os:o.os,fazenda:o.fazenda,cod:o.fazenda_cod,area:num(o.area_os)||null,real:Math.round((real[o.os]||0)*100)/100,status:o.status,
-          atividade:o.atividade,data:o.data_abertura,talhoes:o.talhoes,obs:o.obs,por:o.criado_por}; });
+          atividade:o.atividade,data:o.data_abertura,talhoes:o.talhoes,obs:o.obs,por:o.criado_por,
+          ini:o.inicio_prev,fim:o.final_prev,frente:o.frente,processo:o.processo,subprocesso:o.subprocesso,ccusto:o.centro_custo,grupo:o.grupo,bloco:o.bloco,req:o.requisitante}; });
       var prog=[]; S.ler('LANC').forEach(function(l){
         if(l.origem==='PLANILHA' && (l.data===hoje||l.data===ontem) && chaveNome(l.operador)===meu) prog.push({data:l.data,os:osNumeros(l.os),frota:l.frota,turno:l.turno});
       });
@@ -478,7 +480,9 @@ function CriarCore(S){
     r.fazendas=S.ler('FAZENDAS').map(function(f){ var x={c:f.codigo,n:f.nome||nomes[f.codigo]||'',a:num(f.area_ha),la:num(f.lat),lo:num(f.lon)}; FZ[f.codigo]=x; return x; });
     Object.keys(nomes).forEach(function(c){ if(!FZ[c]){ var x={c:c,n:nomes[c],a:0,la:0,lo:0}; FZ[c]=x; r.fazendas.push(x); } });
     var tl={}; S.ler('TALHOES').forEach(function(t){ (tl[t.codigo]=tl[t.codigo]||[]).push([t.talhao,num(t.area_ha)]); }); r.talhoes=tl;
-    var at={}; S.ler('OS').forEach(function(o){ if(o.atividade) at[o.atividade]=1; }); r.atividades=Object.keys(at).sort();
+    var at={}; S.ler('OS').forEach(function(o){ if(o.atividade) String(o.atividade).split(/\s*;\s*/).forEach(function(a){ if(a) at[a]=1; }); }); r.atividades=Object.keys(at).sort();
+    r.listas={}; ['frente','processo','subprocesso','centro_custo','grupo'].forEach(function(c){ var m={}; S.ler('OS').forEach(function(o){ if(o[c]) m[o[c]]=1; }); r.listas[c]=Object.keys(m).sort(); });
+    r.ia=!!(S.iaAtiva&&S.iaAtiva());
     // onde cada frota trabalhou por último (para avisar distância ao abrir OS)
     var OSm={}; S.ler('OS').forEach(function(o){ OSm[o.os]=o; });
     var ult={}; S.ler('LANC').forEach(function(l){
@@ -501,9 +505,13 @@ function CriarCore(S){
     if(ex && oficial && !e.editar) throw new Error('A OS '+n+' já foi aberta'+(ex.fazenda?' ('+ex.fazenda+')':'')+'.');
     if(e.editar && !ex) throw new Error('OS '+n+' não encontrada.');
     if(ex) podeMexer(n);
-    var dados={fazenda_cod:cod,fazenda:nome,atividade:String(e.atividade||'').trim().toUpperCase(),area_os:String(area),data_abertura:e.data||S.hoje(),obs:String(e.obs||'').trim(),talhoes:tal};
+    function tx(v){ return String(v||'').replace(/\s+/g,' ').trim().toUpperCase(); }
+    var dados={fazenda_cod:cod,fazenda:nome,atividade:tx(e.atividade),area_os:String(area),data_abertura:e.data||S.hoje(),obs:String(e.obs||'').trim(),talhoes:tal,
+      inicio_prev:e.inicio_prev||'',final_prev:e.final_prev||'',frente:tx(e.frente),processo:tx(e.processo),subprocesso:tx(e.subprocesso),centro_custo:tx(e.centro_custo),grupo:tx(e.grupo),bloco:tx(e.bloco),requisitante:tx(e.requisitante)};
+    if(dados.inicio_prev && dados.final_prev && dados.final_prev<dados.inicio_prev) throw new Error('O final previsto é antes do início previsto.');
     var o;
-    if(!ex){ o=criarOS({os:n,fazenda_cod:cod,fazenda:nome,atividade:dados.atividade,area_os:dados.area_os,data_abertura:dados.data_abertura,obs:dados.obs,_origem:'gestor '+op.nome},u,'ABERTA'); o=acharOS(n); o.talhoes=tal; S.atualizar('OS',o); }
+    if(!ex){ o=criarOS({os:n,fazenda_cod:cod,fazenda:nome,atividade:dados.atividade,area_os:dados.area_os,data_abertura:dados.data_abertura,obs:dados.obs,_origem:'gestor '+op.nome},u,'ABERTA'); o=acharOS(n);
+      for(var k0 in dados) o[k0]=dados[k0]; S.atualizar('OS',o); }
     else {
       o=ex; var mud=[]; for(var k in dados){ if(String(o[k]||'')!==dados[k]){ mud.push(k+': '+(o[k]||'∅')+' → '+(dados[k]||'∅')); o[k]=dados[k]; } }
       o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o);
@@ -515,6 +523,27 @@ function CriarCore(S){
     if(fz && fz.nome!==nome){ fz.nome=nome; S.atualizar('FAZENDAS',fz); }
     if(e.foto && e.foto.b64) salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+dados.data_abertura+'.jpg',mime:e.foto.mime||'image/jpeg',b64:e.foto.b64,hash:e.foto.hash||''},u);
     return {ok:true, os:n, fazenda:nome, real:realizadoOS(n)};
+  };
+  // lê a foto da "Ordem de Serviço" impressa da usina e devolve os campos para o gestor conferir
+  OP.opLerOrdem = function(d){
+    opGestor(d);
+    if(!(S.iaAtiva&&S.iaAtiva()) || !S.ia) throw new Error('A leitura automática não está ativa no portal (chave da IA). Preencha os campos à mão.');
+    if(!d.foto || !d.foto.b64) throw new Error('Foto não recebida.');
+    var prompt=['Você lê a foto de uma "Ordem de Serviço" impressa de usina de cana (Brasil). Devolva SÓ um JSON com estas chaves (string vazia se não houver):',
+      '{"os":"número da ordem de serviço","abertura":"AAAA-MM-DD","inicio_prev":"AAAA-MM-DD","final_prev":"AAAA-MM-DD","area_total":"número com ponto decimal",',
+      '"fazenda_cod":"código numérico da fazenda","fazenda":"nome da fazenda","bloco":"bloco","talhoes":["talhões listados"],',
+      '"frente":"código - descrição","processo":"código - descrição","subprocesso":"código - descrição","centro_custo":"código - descrição",',
+      '"grupo":"código - descrição","atividades":["código - descrição de cada atividade agrícola"],"requisitante":"nome"}',
+      'Datas no papel estão em DD/MM/AAAA. Números com vírgula decimal (171,73) viram 171.73. Não invente nada que não esteja legível.'].join('\n');
+    var r=S.ia(prompt, {b64:d.foto.b64, mime:d.foto.mime||'image/jpeg'})||{};
+    function dt(v){ v=String(v||''); var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v)||null; if(m) return m[0]; m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(v); if(!m) return ''; var y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); }
+    var out={os:String(r.os||'').replace(/\D/g,''),abertura:dt(r.abertura),inicio_prev:dt(r.inicio_prev),final_prev:dt(r.final_prev),area_total:num(r.area_total)||'',
+      fazenda_cod:String(r.fazenda_cod||'').replace(/\D/g,''),fazenda:normFazenda(r.fazenda||''),bloco:String(r.bloco||''),talhoes:(r.talhoes||[]).map(String),
+      frente:String(r.frente||''),processo:String(r.processo||''),subprocesso:String(r.subprocesso||''),centro_custo:String(r.centro_custo||''),grupo:String(r.grupo||''),
+      atividades:(r.atividades||[]).map(String).filter(Boolean),requisitante:String(r.requisitante||'')};
+    var ex=out.os?acharOS(out.os):null; if(ex && (ex.area_os||ex.atividade)) out.jaExiste=ex.fazenda||true;
+    if(out.fazenda_cod && !acharPor('FAZENDAS','codigo',out.fazenda_cod)) out.fazendaFora=true;
+    return out;
   };
   OP.opFinalizarOS = function(d){
     var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
@@ -1155,7 +1184,7 @@ function tNovo(editId){
   h+='<label class="l">Número da OS</label><input id="f-os" class="big" inputmode="numeric" list="dl-os" value="'+esc(F.os)+'" placeholder="0000"><datalist id="dl-os">'+((E.dados&&E.dados.os)||[]).map(function(o){return '<option value="'+esc(o.os)+'">'+esc(o.fazenda||'')+'</option>';}).join('')+'</datalist><div id="os-info"></div>';
   h+='<label class="l">Frota</label><div class="chips" id="frotas">'+(frotas.length?frotas.map(function(f){ return '<div class="chip" data-frota="'+esc(f.frota)+'"><b>'+esc(f.frota)+'</b><small>'+esc(f.modelo||'')+(f.patrimonio?' · '+esc(f.patrimonio):'')+'</small></div>'; }).join(''):'<input id="f-frota-txt" inputmode="numeric" placeholder="número da frota">')+'</div>';
   h+='<label class="l">Hectares aplicados</label><input id="f-ha" class="big" inputmode="decimal" placeholder="0,00" value="'+(ED?esc(String(ED.ha).replace('.',',')):'')+'">';
-  h+='<div style="display:flex;gap:10px"><div style="flex:1"><label class="l">Data</label><input id="f-data" type="date" value="'+F.data+'"></div><div style="flex:1"><label class="l">Turno</label><div class="seg">'+['A','B','C'].map(function(t){return '<div class="chip" data-turno="'+t+'">'+t+'</div>';}).join('')+'</div></div></div>';
+  h+='<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Data</label><input id="f-data" type="date" value="'+F.data+'"></div><div style="flex:1;min-width:0"><label class="l">Turno</label><div class="seg">'+['A','B','C'].map(function(t){return '<div class="chip" data-turno="'+t+'">'+t+'</div>';}).join('')+'</div></div></div>';
   if(!ED) h+='<label class="l">Foto da tela do monitor</label><label class="btn" for="f-foto" id="f-foto-btn">📷 Tirar foto</label><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="f-foto-prev"></div>';
   else h+='<p class="sub">A foto enviada continua a mesma. Se a foto estiver errada, exclua e faça um apontamento novo.</p>';
   h+='<label class="l">Observação (opcional)</label><input id="f-obs" placeholder="ex.: restante feito pela frota 1008" value="'+(ED?esc(ED.obs||''):'')+'">';
@@ -1270,45 +1299,61 @@ function tListaOS(){
 function fazInfo(c){ return ((E.dados&&E.dados.fazendas)||[]).find(function(f){ return String(f.c)===String(c); })||null; }
 function kmEntre(a,b){ var R=6371,dLa=(b.la-a.la)*Math.PI/180,dLo=(b.lo-a.lo)*Math.PI/180,h=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a.la*Math.PI/180)*Math.cos(b.la*Math.PI/180)*Math.sin(dLo/2)*Math.sin(dLo/2); return 2*R*Math.asin(Math.sqrt(h)); }
 var G={};
+function dl(id, arr){ return '<datalist id="'+id+'">'+(arr||[]).map(function(a){ return '<option value="'+esc(a)+'">'; }).join('')+'</datalist>'; }
 function tAbrir(editN){
-  var o=editN?osInfo(editN):null;
+  var o=editN?osInfo(editN):null, L=(E.dados&&E.dados.listas)||{};
   G={tal:{}, foto:null, edit:!!o};
   if(o && o.talhoes) String(o.talhoes).split(/,\s*/).forEach(function(t){ if(t) G.tal[t]=1; });
   var fz=((E.dados&&E.dados.fazendas)||[]).slice().sort(function(a,b){ return (a.n||'~')<(b.n||'~')?-1:(a.n||'~')>(b.n||'~')?1:(+a.c)-(+b.c); });
-  var h='<h2>'+(o?'Editar OS '+esc(o.os):'Abrir OS')+'</h2><div class="card">'+
-    '<label class="l" style="margin-top:0">Número da OS (da usina)</label><input id="g-os" class="big" inputmode="numeric" placeholder="0000" value="'+esc(o?o.os:'')+'" '+(o?'disabled':'')+'>'+
-    '<label class="l">Fazenda</label><input id="g-fz" list="dl-fz" placeholder="digite o código ou o nome" autocomplete="off" value="'+(o?esc(o.cod+(o.fazenda?' - '+o.fazenda:'')):'')+'"><datalist id="dl-fz">'+
-      fz.map(function(f){ return '<option value="'+esc(f.c+(f.n?' - '+f.n:''))+'">'; }).join('')+'</datalist><div id="g-fzi"></div>'+
-    '<div id="g-tal"></div>'+
-    '<label class="l">Atividade / produto</label><input id="g-at" list="dl-at" placeholder="ex.: HERBICIDA PRÉ" value="'+esc(o&&o.atividade||'')+'"><datalist id="dl-at">'+((E.dados&&E.dados.atividades)||[]).map(function(a){ return '<option value="'+esc(a)+'">'; }).join('')+'</datalist>'+
-    '<div style="display:flex;gap:10px"><div style="flex:1"><label class="l">Área da OS (ha)</label><input id="g-ha" class="big" inputmode="decimal" placeholder="0,00" value="'+(o&&o.area?esc(String(o.area).replace('.',',')):'')+'"></div>'+
-    '<div style="flex:1"><label class="l">Data</label><input id="g-dt" type="date" value="'+esc(o&&o.data||hoje())+'"></div></div>'+
-    '<label class="l">Observação (opcional)</label><input id="g-obs" value="'+esc(o&&o.obs||'')+'">'+
-    '<label class="l">Foto da ordem da usina (opcional)</label><label class="btn" for="g-foto" id="g-foto-btn">📷 Tirar foto</label><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-foto-prev"></div>'+
+  function v(x){ return esc(x||''); }
+  var h='<h2>'+(o?'Editar OS '+esc(o.os):'Abrir OS')+'</h2>'+
+    (!o?'<div class="card" style="background:#eef6ef"><b>Tem a ordem impressa da usina?</b><div class="info" style="margin-top:2px">Tire a foto e o app preenche os campos. Depois é só conferir.</div>'+
+      '<label class="btn p" for="g-ler" style="margin-top:10px">📷 Ler a ordem pela foto</label><input id="g-ler" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-ler-msg"></div></div>':'')+
+    '<div class="card"><b>Ordem de serviço</b>'+
+    '<label class="l">Nº da OS</label><input id="g-os" class="big" inputmode="numeric" placeholder="0000" value="'+v(o&&o.os)+'" '+(o?'disabled':'')+'>'+
+    '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Abertura</label><input id="g-dt" type="date" value="'+v(o?o.data:hoje())+'"></div>'+
+    '<div style="flex:1;min-width:0"><label class="l">Área total (ha)</label><input id="g-ha" class="big" style="font-size:20px;padding:10px" inputmode="decimal" placeholder="0,00" value="'+(o&&o.area?esc(String(o.area).replace('.',',')):'')+'"></div></div>'+
+    '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Início previsto</label><input id="g-ini" type="date" value="'+v(o&&o.ini)+'"></div>'+
+    '<div style="flex:1;min-width:0"><label class="l">Final previsto</label><input id="g-fim" type="date" value="'+v(o&&o.fim)+'"></div></div></div>'+
+    '<div class="card"><b>Fazenda</b>'+
+    '<label class="l">Fazenda (código ou nome)</label><input id="g-fz" list="dl-fz" placeholder="ex.: 82" autocomplete="off" value="'+(o?esc(o.cod+(o.fazenda?' - '+o.fazenda:'')):'')+'">'+
+      '<datalist id="dl-fz">'+fz.map(function(f){ return '<option value="'+esc(f.c+(f.n?' - '+f.n:''))+'">'; }).join('')+'</datalist><div id="g-fzi"></div>'+
+    '<label class="l">Bloco (opcional)</label><input id="g-bl" value="'+v(o&&o.bloco)+'" placeholder="ex.: BLOCO 03">'+
+    '<div id="g-tal"></div></div>'+
+    '<div class="card"><b>Classificação</b>'+
+    '<label class="l">Frente</label><input id="g-fr" list="dl-fr" value="'+v(o&&o.frente)+'" placeholder="ex.: 401 - HERB MECANIZADO 1">'+dl('dl-fr',L.frente)+
+    '<label class="l">Processo</label><input id="g-pr" list="dl-pr" value="'+v(o&&o.processo)+'" placeholder="ex.: 101 - CANA CONVENCIONAL">'+dl('dl-pr',L.processo)+
+    '<label class="l">SubProcesso</label><input id="g-sp" list="dl-sp" value="'+v(o&&o.subprocesso)+'" placeholder="ex.: 17 - PREPARO SOLO REFORMA">'+dl('dl-sp',L.subprocesso)+
+    '<label class="l">Centro de custo</label><input id="g-cc" list="dl-cc" value="'+v(o&&o.ccusto)+'" placeholder="ex.: 9002005 - PREPARO REFORMA">'+dl('dl-cc',L.centro_custo)+
+    '<label class="l">Grupo</label><input id="g-gr" list="dl-gr" value="'+v(o&&o.grupo)+'" placeholder="ex.: 3 - DESSECAÇÃO">'+dl('dl-gr',L.grupo)+
+    '<label class="l">Atividade agrícola</label><input id="g-at" list="dl-at" value="'+v(o&&o.atividade)+'" placeholder="ex.: 1035 - 1ª DESSECAÇÃO">'+dl('dl-at',(E.dados&&E.dados.atividades))+
+    '<div class="info">Mais de uma atividade: separe com ponto e vírgula (;).</div></div>'+
+    '<div class="card"><label class="l" style="margin-top:0">Requisitante (opcional)</label><input id="g-rq" value="'+v(o&&o.req)+'">'+
+    '<label class="l">Observação (opcional)</label><input id="g-obs" value="'+v(o&&o.obs)+'">'+
+    (!o?'<label class="l">Foto da ordem (comprovante)</label><label class="btn" for="g-foto" id="g-foto-btn">📷 Tirar foto</label><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-foto-prev"></div>':'')+
     '<div id="g-msg"></div><br><button class="btn p" id="g-ok">'+(o?'Salvar alterações':'Abrir OS')+'</button><button class="btn" onclick="'+(o?'tela(\'osg\',\''+esc(o.os)+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
   $('#app').innerHTML=h;
-  function codDigitado(){ var v=$('#g-fz').value.trim(), m=/^(\d+)/.exec(v); if(m) return m[1]; var up=v.toUpperCase(); var f=fz.find(function(x){ return x.n && x.n===up; }); return f?f.c:''; }
-  function somaTal(){ var tl=(E.dados.talhoes||{})[G.cod]||[], s=0; tl.forEach(function(t){ if(G.tal[t[0]]) s+=t[1]; }); return Math.round(s*100)/100; }
+  function codDigitado(){ var vv=$('#g-fz').value.trim(), m=/^(\d+)/.exec(vv); if(m) return m[1]; var up=vv.toUpperCase(); var f=fz.find(function(x){ return x.n && x.n===up; }); return f?f.c:''; }
+  function somaTal(){ var tl=(E.dados.talhoes||{})[G.cod]||[], s2=0; tl.forEach(function(t){ if(G.tal[t[0]]) s2+=t[1]; }); return Math.round(s2*100)/100; }
   function renderTal(){
     var tl=((E.dados&&E.dados.talhoes)||{})[G.cod]||[], box=$('#g-tal');
     if(!G.cod || !tl.length){ box.innerHTML=''; return; }
     tl=tl.slice().sort(function(a,b){ return (+a[0])-(+b[0]); });
-    var n=Object.keys(G.tal).length;
+    var n=Object.keys(G.tal).filter(function(t){ return tl.some(function(x){ return x[0]===t; }); }).length;
     box.innerHTML='<label class="l">Talhões <span style="font-weight:400">(opcional)</span></label><div class="chips">'+tl.map(function(t){ return '<div class="chip'+(G.tal[t[0]]?' on':'')+'" data-tal="'+esc(t[0])+'">'+esc(t[0])+'<small>'+fn(t[1])+' ha</small></div>'; }).join('')+'</div>'+
-      (n?'<div class="info">'+n+' talhão(ões) · <b>'+fn(somaTal())+' ha</b> <a href="#" id="g-usar">usar como área da OS</a></div>':'');
+      (n?'<div class="info">'+n+' talhão(ões) · <b>'+fn(somaTal())+' ha</b> <a href="#" id="g-usar">usar como área total</a></div>':'');
     box.querySelectorAll('[data-tal]').forEach(function(c){ c.onclick=function(){ var t=c.getAttribute('data-tal'); if(G.tal[t]) delete G.tal[t]; else G.tal[t]=1; renderTal(); }; });
-    var u=$('#g-usar'); if(u) u.onclick=function(ev){ ev.preventDefault(); $('#g-ha').value=String(somaTal()).replace('.',','); };
+    var u=$('#g-usar'); if(u) u.onclick=function(ev){ ev.preventDefault(); $('#g-ha').value=String(somaTal()).replace('.',','); avisoLonge(); };
   }
   function infoFz(ev){
     var c=codDigitado(), f=c?fazInfo(c):null, box=$('#g-fzi');
-    if(ev!==true && c===G.cod && G.mostrou) return;   // mesma fazenda: não redesenha (não apaga o que já foi digitado)
+    if(ev!==true && c===G.cod && G.mostrou) return;
     G.mostrou=true;
     if(c!==G.cod){ if(G.cod!==undefined && !G.edit) G.tal={}; G.cod=c; G.edit=false; }
     if(!c){ box.innerHTML=$('#g-fz').value.trim()?'<div class="aviso">Escolha uma fazenda da lista (pelo código).</div>':''; renderTal(); return; }
     if(!f){ box.innerHTML='<div class="erro">Fazenda '+esc(c)+' não está no cadastro de perímetros. Confira o código.</div>'; renderTal(); return; }
     var hb='<div class="info"><b>'+esc(f.n||'sem nome no cadastro')+'</b> · código '+esc(f.c)+(f.a?' · '+fn(f.a)+' ha':'')+'</div>';
-    if(!f.n) hb+='<label class="l">Nome da fazenda</label><input id="g-fzn" placeholder="nome (fica salvo para as próximas)">';
-    // onde as frotas estão
+    if(!f.n) hb+='<label class="l">Nome da fazenda</label><input id="g-fzn" placeholder="nome (fica salvo para as próximas)" value="'+esc(G.nomeLido||'')+'">';
     var fl=(E.dados&&E.dados.frotaLocal)||{}, lst=[];
     if(f.la) Object.keys(fl).forEach(function(fr){ var z=fazInfo(fl[fr].c); if(z&&z.la) lst.push({fr:fr,km:kmEntre(z,f),n:z.n||z.c,d:fl[fr].data}); });
     lst.sort(function(a,b){ return a.km-b.km; });
@@ -1319,24 +1364,48 @@ function tAbrir(editN){
     var f=fazInfo(G.cod), ha=nb($('#g-ha').value), fl=(E.dados&&E.dados.frotaLocal)||{}, el=$('#g-longe');
     if(el) el.remove(); if(!f||!f.la||!ha||ha>10) return;
     var perto=Infinity; Object.keys(fl).forEach(function(fr){ var z=fazInfo(fl[fr].c); if(z&&z.la) perto=Math.min(perto,kmEntre(z,f)); });
-    if(perto>=15 && perto<Infinity){ var d=document.createElement('div'); d.id='g-longe'; d.className='aviso'; d.innerHTML='⚠ Área pequena ('+fn(ha)+' ha) e a frota mais perto está a <b>'+fn(perto)+' km</b>. Vale juntar com outra OS da região?'; $('#g-dt').parentNode.parentNode.after(d); }
+    if(perto>=15 && perto<Infinity){ var d=document.createElement('div'); d.id='g-longe'; d.className='aviso'; d.innerHTML='⚠ Área pequena ('+fn(ha)+' ha) e a frota mais perto está a <b>'+fn(perto)+' km</b>. Vale juntar com outra OS da região?'; $('#g-fzi').after(d); }
+  }
+  function preencher(r){
+    function set(id,val){ if(val===undefined||val===null||val==='') return; var el=$(id); if(!el) return; el.value=val; el.style.background='#fffbe6'; }
+    set('#g-os',r.os); set('#g-dt',r.abertura); set('#g-ini',r.inicio_prev); set('#g-fim',r.final_prev);
+    set('#g-ha',r.area_total?String(r.area_total).replace('.',','):''); set('#g-bl',r.bloco);
+    set('#g-fr',r.frente); set('#g-pr',r.processo); set('#g-sp',r.subprocesso); set('#g-cc',r.centro_custo); set('#g-gr',r.grupo);
+    set('#g-at',(r.atividades||[]).join('; ')); set('#g-rq',r.requisitante);
+    if(r.fazenda_cod){ G.nomeLido=r.fazenda||''; var f=fazInfo(r.fazenda_cod); set('#g-fz', r.fazenda_cod+(f&&f.n?' - '+f.n:(r.fazenda?' - '+r.fazenda:''))); G.mostrou=false; infoFz(true); }
+    (r.talhoes||[]).forEach(function(t){ var tl=((E.dados.talhoes||{})[G.cod]||[]); if(tl.some(function(x){ return x[0]===String(t); })) G.tal[String(t)]=1; }); renderTal();
   }
   $('#g-fz').addEventListener('input', infoFz); $('#g-fz').addEventListener('change', infoFz);
   $('#g-ha').addEventListener('input', avisoLonge);
-  $('#g-foto').onchange=function(){ var f=this.files[0]; if(!f) return; G.fotoFile=f; $('#g-foto-prev').innerHTML='<img class="foto" src="'+URL.createObjectURL(f)+'">'; $('#g-foto-btn').textContent='📷 Trocar foto'; };
+  function fotoEscolhida(f){ G.fotoFile=f; if($('#g-foto-prev')){ $('#g-foto-prev').innerHTML='<img class="foto" src="'+URL.createObjectURL(f)+'">'; $('#g-foto-btn').textContent='📷 Trocar foto'; } }
+  if($('#g-foto')) $('#g-foto').onchange=function(){ if(this.files[0]) fotoEscolhida(this.files[0]); };
+  if($('#g-ler')) $('#g-ler').onchange=async function(){
+    var f=this.files[0]; if(!f) return; fotoEscolhida(f);
+    var m=$('#g-ler-msg');
+    if(!(E.dados&&E.dados.ia)){ m.innerHTML='<div class="aviso">A leitura automática não está ligada no portal. A foto fica como comprovante — preencha os campos abaixo.</div>'; return; }
+    try{ ocupado('Lendo a ordem…'); var ft=await prepararFoto(f,'Ordem de serviço · '+fd(hoje())+' · '+E.nome);
+      var r=await api('opLerOrdem',Object.assign(auth(),{foto:{b64:ft.b64,mime:ft.mime}})); ocupado(false);
+      preencher(r);
+      m.innerHTML='<div class="ok">Campos preenchidos (em amarelo). <b>Confira tudo</b> antes de abrir a OS.</div>'+
+        (r.jaExiste?'<div class="erro">A OS '+esc(r.os)+' já foi aberta.</div>':'')+(r.fazendaFora?'<div class="erro">A fazenda '+esc(r.fazenda_cod)+' não está no cadastro de perímetros.</div>':'');
+    }catch(e){ ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.':e.message)+'</div>'; }
+  };
   $('#g-ok').onclick=async function(){
     var msg=$('#g-msg'), n=$('#g-os').value.replace(/\D/g,''), c=codDigitado(), f=c?fazInfo(c):null, ha=nb($('#g-ha').value);
     if(!/^\d{3,7}$/.test(n)) return msg.innerHTML='<div class="erro">Digite o número da OS.</div>';
     if(!o && osInfo(n) && osInfo(n).area) return msg.innerHTML='<div class="erro">A OS '+esc(n)+' já está aberta ('+esc(osInfo(n).fazenda||'')+').</div>';
     if(!f) return msg.innerHTML='<div class="erro">Escolha a fazenda da lista.</div>';
     var nome=f.n||($('#g-fzn')?$('#g-fzn').value.trim():''); if(!nome) return msg.innerHTML='<div class="erro">Informe o nome da fazenda.</div>';
-    if(!ha||ha<=0) return msg.innerHTML='<div class="erro">Informe a área da OS.</div>';
+    if(!ha||ha<=0) return msg.innerHTML='<div class="erro">Informe a área total.</div>';
+    var ini=$('#g-ini').value, fim=$('#g-fim').value; if(ini&&fim&&fim<ini) return msg.innerHTML='<div class="erro">O final previsto está antes do início.</div>';
     var tal=Object.keys(G.tal).sort(function(a,b){ return (+a)-(+b); });
     var dt=$('#g-dt').value||hoje();
     try{
       ocupado(o?'Salvando…':'Abrindo OS…');
       var foto=G.fotoFile?await prepararFoto(G.fotoFile,'OS '+n+' · '+nome+' · '+fd(dt)+' · '+E.nome):null;
-      var r=await api('opAbrirOS',Object.assign(auth(),{os_:{os:n,fazenda_cod:f.c,fazenda:nome,atividade:$('#g-at').value,area_os:ha,data:dt,obs:$('#g-obs').value,talhoes:tal,editar:!!o,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null}}));
+      var r=await api('opAbrirOS',Object.assign(auth(),{os_:{os:n,fazenda_cod:f.c,fazenda:nome,area_os:ha,data:dt,inicio_prev:ini,final_prev:fim,bloco:$('#g-bl').value,talhoes:tal,
+        frente:$('#g-fr').value,processo:$('#g-pr').value,subprocesso:$('#g-sp').value,centro_custo:$('#g-cc').value,grupo:$('#g-gr').value,atividade:$('#g-at').value,
+        requisitante:$('#g-rq').value,obs:$('#g-obs').value,editar:!!o,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null}}));
       ocupado('Atualizando…'); await atualizarDados(true); ocupado(false);
       tela('osg', r.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">'+(o?'OS atualizada.':'OS '+esc(r.os)+' aberta. Os operadores já veem ela no app.')+'</div>';
     }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal. Para abrir OS precisa de internet — tente de novo quando pegar sinal.':e.message)+'</div>'; }
@@ -1347,7 +1416,10 @@ function tOSg(n){
   var o=osInfo(n); if(!o){ tela('inicio'); return; }
   var meus=(E.dados.meus||[]);
   var h='<h2>OS '+esc(o.os)+'</h2><div id="osg-msg"></div><div class="card"><div class="info"><b>'+esc(o.fazenda||'')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</div>'+
-    (o.atividade?'<div class="info">Atividade: <b>'+esc(o.atividade)+'</b></div>':'')+(o.talhoes?'<div class="info">Talhões: <b>'+esc(o.talhoes)+'</b></div>':'')+
+    (o.atividade?'<div class="info">Atividade: <b>'+esc(o.atividade)+'</b></div>':'')+(o.talhoes||o.bloco?'<div class="info">'+(o.bloco?'Bloco: <b>'+esc(o.bloco)+'</b> ':'')+(o.talhoes?'Talhões: <b>'+esc(o.talhoes)+'</b>':'')+'</div>':'')+
+    (o.subprocesso?'<div class="info">SubProcesso: <b>'+esc(o.subprocesso)+'</b></div>':'')+(o.frente?'<div class="info">Frente: <b>'+esc(o.frente)+'</b></div>':'')+
+    (o.processo?'<div class="info">Processo: <b>'+esc(o.processo)+'</b></div>':'')+(o.ccusto?'<div class="info">C. custo: <b>'+esc(o.ccusto)+'</b></div>':'')+(o.grupo?'<div class="info">Grupo: <b>'+esc(o.grupo)+'</b></div>':'')+
+    (o.ini||o.fim?'<div class="info">Previsto: <b>'+fd(o.ini)+' a '+fd(o.fim)+'</b></div>':'')+
     (o.data?'<div class="info">Aberta em '+fd(o.data)+'</div>':'')+(o.obs?'<div class="info">Obs.: '+esc(o.obs)+'</div>':'')+
     '<div class="info">Situação: <b>'+esc(ST_NOME[o.status]||o.status)+'</b></div>'+
     (o.area?'<div class="prog"><i style="width:'+Math.min(100,Math.round((o.real||0)/o.area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(o.real)+'</b> de '+fn(o.area)+' ha · '+((o.real||0)<o.area?'faltam <b>'+fn(o.area-(o.real||0))+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado: <b>'+fn(o.real)+' ha</b></div>')+'</div>';
