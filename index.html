@@ -506,7 +506,7 @@ function CriarCore(S){
     if(e.editar && !ex) throw new Error('OS '+n+' não encontrada.');
     if(ex) podeMexer(n);
     function tx(v){ return String(v||'').replace(/\s+/g,' ').trim().toUpperCase(); }
-    var dados={fazenda_cod:cod,fazenda:nome,atividade:tx(e.atividade),area_os:String(area),data_abertura:e.data||S.hoje(),obs:String(e.obs||'').trim(),talhoes:tal,
+    var dados={fazenda_cod:cod,fazenda:nome,atividade:tx(e.atividade)||tx(e.subprocesso),area_os:String(area),data_abertura:e.data||S.hoje(),obs:String(e.obs||'').trim(),talhoes:tal,
       inicio_prev:e.inicio_prev||'',final_prev:e.final_prev||'',frente:tx(e.frente),processo:tx(e.processo),subprocesso:tx(e.subprocesso),centro_custo:tx(e.centro_custo),grupo:tx(e.grupo),bloco:tx(e.bloco),requisitante:tx(e.requisitante)};
     if(dados.inicio_prev && dados.final_prev && dados.final_prev<dados.inicio_prev) throw new Error('O final previsto é antes do início previsto.');
     var o;
@@ -531,16 +531,15 @@ function CriarCore(S){
     if(!d.foto || !d.foto.b64) throw new Error('Foto não recebida.');
     var prompt=['Você lê a foto de uma "Ordem de Serviço" impressa de usina de cana (Brasil). Devolva SÓ um JSON com estas chaves (string vazia se não houver):',
       '{"os":"número da ordem de serviço","abertura":"AAAA-MM-DD","inicio_prev":"AAAA-MM-DD","final_prev":"AAAA-MM-DD","area_total":"número com ponto decimal",',
-      '"fazenda_cod":"código numérico da fazenda","fazenda":"nome da fazenda","bloco":"bloco","talhoes":["talhões listados"],',
-      '"frente":"código - descrição","processo":"código - descrição","subprocesso":"código - descrição","centro_custo":"código - descrição",',
-      '"grupo":"código - descrição","atividades":["código - descrição de cada atividade agrícola"],"requisitante":"nome"}',
+      '"fazenda_cod":"código numérico da fazenda (coluna Fazenda)","fazenda":"nome da fazenda",',
+      '"frente":"código - descrição (campo Frente)","processo":"código - descrição (campo Processo)","subprocesso":"código - descrição (campo SubProcesso)","centro_custo":"código - descrição (campo C. Custo)"}',
+      'Abertura é o campo "Abertura" (não a data do cabeçalho). Início/Final previsto são "Inicio Prev." e "Final Prev.". Área total é o campo "Área Total".',
       'Datas no papel estão em DD/MM/AAAA. Números com vírgula decimal (171,73) viram 171.73. Não invente nada que não esteja legível.'].join('\n');
     var r=S.ia(prompt, {b64:d.foto.b64, mime:d.foto.mime||'image/jpeg'})||{};
     function dt(v){ v=String(v||''); var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v)||null; if(m) return m[0]; m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(v); if(!m) return ''; var y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); }
     var out={os:String(r.os||'').replace(/\D/g,''),abertura:dt(r.abertura),inicio_prev:dt(r.inicio_prev),final_prev:dt(r.final_prev),area_total:num(r.area_total)||'',
-      fazenda_cod:String(r.fazenda_cod||'').replace(/\D/g,''),fazenda:normFazenda(r.fazenda||''),bloco:String(r.bloco||''),talhoes:(r.talhoes||[]).map(String),
-      frente:String(r.frente||''),processo:String(r.processo||''),subprocesso:String(r.subprocesso||''),centro_custo:String(r.centro_custo||''),grupo:String(r.grupo||''),
-      atividades:(r.atividades||[]).map(String).filter(Boolean),requisitante:String(r.requisitante||'')};
+      fazenda_cod:String(r.fazenda_cod||'').replace(/\D/g,''),fazenda:normFazenda(r.fazenda||''),
+      frente:String(r.frente||''),processo:String(r.processo||''),subprocesso:String(r.subprocesso||''),centro_custo:String(r.centro_custo||'')};
     var ex=out.os?acharOS(out.os):null; if(ex && (ex.area_os||ex.atividade)) out.jaExiste=ex.fazenda||true;
     if(out.fazenda_cod && !acharPor('FAZENDAS','codigo',out.fazenda_cod)) out.fazendaFora=true;
     return out;
@@ -1281,7 +1280,7 @@ function osAbertas(){ return ((E.dados&&E.dados.os)||[]).filter(function(o){ ret
 function linhaOS(o){
   var p=o.area?Math.min(100,Math.round((o.real||0)/o.area*100)):0;
   return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>OS '+esc(o.os)+'</b> · '+esc(o.fazenda||'?')+
-    '<small>'+(o.atividade?esc(o.atividade)+' · ':'')+(o.area?fn(o.real)+' de '+fn(o.area)+' ha':fn(o.real)+' ha')+(o.data?' · '+fd(o.data):'')+'</small>'+
+    '<small>'+(o.subprocesso||o.atividade?esc(o.subprocesso||o.atividade)+' · ':'')+(o.area?fn(o.real)+' de '+fn(o.area)+' ha':fn(o.real)+' ha')+(o.data?' · '+fd(o.data):'')+'</small>'+
     (o.area?'<div class="prog" style="margin:4px 0 0"><i style="width:'+p+'%"></i></div>':'')+'</div><span class="st '+(o.status==='FINALIZADA_CAMPO'?'env':'conf')+'">'+esc(ST_NOME[o.status]||o.status)+'</span></div>';
 }
 function blocoGestor(){
@@ -1318,18 +1317,14 @@ function tAbrir(editN){
     '<div class="card"><b>Fazenda</b>'+
     '<label class="l">Fazenda (código ou nome)</label><input id="g-fz" list="dl-fz" placeholder="ex.: 82" autocomplete="off" value="'+(o?esc(o.cod+(o.fazenda?' - '+o.fazenda:'')):'')+'">'+
       '<datalist id="dl-fz">'+fz.map(function(f){ return '<option value="'+esc(f.c+(f.n?' - '+f.n:''))+'">'; }).join('')+'</datalist><div id="g-fzi"></div>'+
-    '<label class="l">Bloco (opcional)</label><input id="g-bl" value="'+v(o&&o.bloco)+'" placeholder="ex.: BLOCO 03">'+
     '<div id="g-tal"></div></div>'+
     '<div class="card"><b>Classificação</b>'+
     '<label class="l">Frente</label><input id="g-fr" list="dl-fr" value="'+v(o&&o.frente)+'" placeholder="ex.: 401 - HERB MECANIZADO 1">'+dl('dl-fr',L.frente)+
     '<label class="l">Processo</label><input id="g-pr" list="dl-pr" value="'+v(o&&o.processo)+'" placeholder="ex.: 101 - CANA CONVENCIONAL">'+dl('dl-pr',L.processo)+
     '<label class="l">SubProcesso</label><input id="g-sp" list="dl-sp" value="'+v(o&&o.subprocesso)+'" placeholder="ex.: 17 - PREPARO SOLO REFORMA">'+dl('dl-sp',L.subprocesso)+
     '<label class="l">Centro de custo</label><input id="g-cc" list="dl-cc" value="'+v(o&&o.ccusto)+'" placeholder="ex.: 9002005 - PREPARO REFORMA">'+dl('dl-cc',L.centro_custo)+
-    '<label class="l">Grupo</label><input id="g-gr" list="dl-gr" value="'+v(o&&o.grupo)+'" placeholder="ex.: 3 - DESSECAÇÃO">'+dl('dl-gr',L.grupo)+
-    '<label class="l">Atividade agrícola</label><input id="g-at" list="dl-at" value="'+v(o&&o.atividade)+'" placeholder="ex.: 1035 - 1ª DESSECAÇÃO">'+dl('dl-at',(E.dados&&E.dados.atividades))+
-    '<div class="info">Mais de uma atividade: separe com ponto e vírgula (;).</div></div>'+
-    '<div class="card"><label class="l" style="margin-top:0">Requisitante (opcional)</label><input id="g-rq" value="'+v(o&&o.req)+'">'+
-    '<label class="l">Observação (opcional)</label><input id="g-obs" value="'+v(o&&o.obs)+'">'+
+    '</div>'+
+    '<div class="card"><label class="l" style="margin-top:0">Observação (opcional)</label><input id="g-obs" value="'+v(o&&o.obs)+'">'+
     (!o?'<label class="l">Foto da ordem (comprovante)</label><label class="btn" for="g-foto" id="g-foto-btn">📷 Tirar foto</label><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-foto-prev"></div>':'')+
     '<div id="g-msg"></div><br><button class="btn p" id="g-ok">'+(o?'Salvar alterações':'Abrir OS')+'</button><button class="btn" onclick="'+(o?'tela(\'osg\',\''+esc(o.os)+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
   $('#app').innerHTML=h;
@@ -1369,9 +1364,8 @@ function tAbrir(editN){
   function preencher(r){
     function set(id,val){ if(val===undefined||val===null||val==='') return; var el=$(id); if(!el) return; el.value=val; el.style.background='#fffbe6'; }
     set('#g-os',r.os); set('#g-dt',r.abertura); set('#g-ini',r.inicio_prev); set('#g-fim',r.final_prev);
-    set('#g-ha',r.area_total?String(r.area_total).replace('.',','):''); set('#g-bl',r.bloco);
-    set('#g-fr',r.frente); set('#g-pr',r.processo); set('#g-sp',r.subprocesso); set('#g-cc',r.centro_custo); set('#g-gr',r.grupo);
-    set('#g-at',(r.atividades||[]).join('; ')); set('#g-rq',r.requisitante);
+    set('#g-ha',r.area_total?String(r.area_total).replace('.',','):'');
+    set('#g-fr',r.frente); set('#g-pr',r.processo); set('#g-sp',r.subprocesso); set('#g-cc',r.centro_custo);
     if(r.fazenda_cod){ G.nomeLido=r.fazenda||''; var f=fazInfo(r.fazenda_cod); set('#g-fz', r.fazenda_cod+(f&&f.n?' - '+f.n:(r.fazenda?' - '+r.fazenda:''))); G.mostrou=false; infoFz(true); }
     (r.talhoes||[]).forEach(function(t){ var tl=((E.dados.talhoes||{})[G.cod]||[]); if(tl.some(function(x){ return x[0]===String(t); })) G.tal[String(t)]=1; }); renderTal();
   }
@@ -1403,9 +1397,9 @@ function tAbrir(editN){
     try{
       ocupado(o?'Salvando…':'Abrindo OS…');
       var foto=G.fotoFile?await prepararFoto(G.fotoFile,'OS '+n+' · '+nome+' · '+fd(dt)+' · '+E.nome):null;
-      var r=await api('opAbrirOS',Object.assign(auth(),{os_:{os:n,fazenda_cod:f.c,fazenda:nome,area_os:ha,data:dt,inicio_prev:ini,final_prev:fim,bloco:$('#g-bl').value,talhoes:tal,
-        frente:$('#g-fr').value,processo:$('#g-pr').value,subprocesso:$('#g-sp').value,centro_custo:$('#g-cc').value,grupo:$('#g-gr').value,atividade:$('#g-at').value,
-        requisitante:$('#g-rq').value,obs:$('#g-obs').value,editar:!!o,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null}}));
+      var r=await api('opAbrirOS',Object.assign(auth(),{os_:{os:n,fazenda_cod:f.c,fazenda:nome,area_os:ha,data:dt,inicio_prev:ini,final_prev:fim,talhoes:tal,
+        frente:$('#g-fr').value,processo:$('#g-pr').value,subprocesso:$('#g-sp').value,centro_custo:$('#g-cc').value,
+        obs:$('#g-obs').value,editar:!!o,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null}}));
       ocupado('Atualizando…'); await atualizarDados(true); ocupado(false);
       tela('osg', r.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">'+(o?'OS atualizada.':'OS '+esc(r.os)+' aberta. Os operadores já veem ela no app.')+'</div>';
     }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal. Para abrir OS precisa de internet — tente de novo quando pegar sinal.':e.message)+'</div>'; }
@@ -1416,9 +1410,9 @@ function tOSg(n){
   var o=osInfo(n); if(!o){ tela('inicio'); return; }
   var meus=(E.dados.meus||[]);
   var h='<h2>OS '+esc(o.os)+'</h2><div id="osg-msg"></div><div class="card"><div class="info"><b>'+esc(o.fazenda||'')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</div>'+
-    (o.atividade?'<div class="info">Atividade: <b>'+esc(o.atividade)+'</b></div>':'')+(o.talhoes||o.bloco?'<div class="info">'+(o.bloco?'Bloco: <b>'+esc(o.bloco)+'</b> ':'')+(o.talhoes?'Talhões: <b>'+esc(o.talhoes)+'</b>':'')+'</div>':'')+
+    (o.talhoes?'<div class="info">Talhões: <b>'+esc(o.talhoes)+'</b></div>':'')+(!o.subprocesso&&o.atividade?'<div class="info">Atividade: <b>'+esc(o.atividade)+'</b></div>':'')+
     (o.subprocesso?'<div class="info">SubProcesso: <b>'+esc(o.subprocesso)+'</b></div>':'')+(o.frente?'<div class="info">Frente: <b>'+esc(o.frente)+'</b></div>':'')+
-    (o.processo?'<div class="info">Processo: <b>'+esc(o.processo)+'</b></div>':'')+(o.ccusto?'<div class="info">C. custo: <b>'+esc(o.ccusto)+'</b></div>':'')+(o.grupo?'<div class="info">Grupo: <b>'+esc(o.grupo)+'</b></div>':'')+
+    (o.processo?'<div class="info">Processo: <b>'+esc(o.processo)+'</b></div>':'')+(o.ccusto?'<div class="info">C. custo: <b>'+esc(o.ccusto)+'</b></div>':'')+
     (o.ini||o.fim?'<div class="info">Previsto: <b>'+fd(o.ini)+' a '+fd(o.fim)+'</b></div>':'')+
     (o.data?'<div class="info">Aberta em '+fd(o.data)+'</div>':'')+(o.obs?'<div class="info">Obs.: '+esc(o.obs)+'</div>':'')+
     '<div class="info">Situação: <b>'+esc(ST_NOME[o.status]||o.status)+'</b></div>'+
