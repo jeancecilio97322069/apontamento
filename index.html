@@ -99,8 +99,11 @@ function telChave(t){ var d=telLimpo(t); if(d.length<10) return ''; return d.sli
 var STATUS = ['ABERTA','EM_EXECUCAO','FINALIZADA_CAMPO','PROCESSADA','ENVIADA','PAGA'];
 var STATUS_NOME = {ABERTA:'Aberta',EM_EXECUCAO:'Em execução',FINALIZADA_CAMPO:'Finalizada em campo',PROCESSADA:'Processada (SHP)',ENVIADA:'Enviada à usina',PAGA:'Paga'};
 
+// padrão de nome de fazenda: MAIÚSCULAS, sem acento e sem pontuação (só letras, números e espaço)
 function normFazenda(s){
-  return String(s||'').replace(/^\s*(faz(enda)?|fda)\.?\s*[:\-]?\s*/i,'').replace(/\s+/g,' ').trim().toUpperCase();
+  return String(s||'').replace(/^\s*(faz(enda)?|fda)\.?\s*[:\-]?\s*/i,'')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[ºª°]/g,'').replace(/[^A-Za-z0-9 ]+/g,' ')
+    .replace(/\s+/g,' ').trim().toUpperCase();
 }
 function osNumeros(s){
   return String(s||'').split(/[\/;,\s]+|\be\b/i).map(function(x){return x.trim();}).filter(function(x){return /^\d{3,7}$/.test(x);});
@@ -173,6 +176,14 @@ function CriarCore(S){
       else { S.inserir('FROTAS',[o]); log(u,'NOVA_FROTA','',f+' '+o.modelo+' '+o.patrimonio); }
       return o;
     },
+    // aplica o padrão de nome nas fazendas já salvas (OS e cadastro de perímetros)
+    padronizarNomes: function(d,u){
+      var n=0;
+      S.ler('OS').forEach(function(o){ var x=normFazenda(o.fazenda); if(o.fazenda && x!==o.fazenda){ o.fazenda=x; S.atualizar('OS',o); n++; } });
+      S.ler('FAZENDAS').forEach(function(f){ var x=normFazenda(f.nome); if(f.nome && x!==f.nome){ f.nome=x; S.atualizar('FAZENDAS',f); n++; } });
+      if(n) log(u||{email:'sistema'},'PADRONIZOU_NOMES','',n+' nome(s) de fazenda');
+      return {alterados:n};
+    },
     // usuários do portal (login Google); compartilha a pasta do portal com o e-mail
     salvarUsuario: function(d,u){
       if(u.papel!=='ADMIN') throw new Error('Só administrador pode cadastrar usuários do portal.');
@@ -207,7 +218,7 @@ function CriarCore(S){
       if(!ls.length) throw new Error('Nenhuma fazenda válida no arquivo.');
       var nomes={}; S.ler('OS').forEach(function(o){ if(o.fazenda_cod && o.fazenda) String(o.fazenda_cod).split(/[,;\/]/).forEach(function(c){ c=c.trim(); if(c && !nomes[c]) nomes[c]=o.fazenda; }); });
       S.ler('FAZENDAS').forEach(function(f){ if(f.nome) nomes[f.codigo]=f.nome; });
-      ls.forEach(function(f){ f.nome=nomes[f.codigo]||''; });
+      ls.forEach(function(f){ f.nome=normFazenda(nomes[f.codigo]||''); });
       S.limpar('FAZENDAS'); S.inserir('FAZENDAS',ls);
       if(d.talhoes && d.talhoes.length){ S.limpar('TALHOES'); S.inserir('TALHOES',d.talhoes.map(function(t){ return {codigo:String(t.codigo),talhao:String(t.talhao),area_ha:String(t.area_ha)}; })); }
       log(u,'IMPORTOU_FAZENDAS','',ls.length+' fazendas'+(d.origem?' ('+d.origem+')':''));
@@ -1354,6 +1365,7 @@ function tAbrir(editN){
     lst.sort(function(a,b){ return a.km-b.km; });
     if(lst.length) hb+='<div class="info" style="margin-top:8px">Onde as frotas trabalharam por último:</div>'+lst.map(function(x){ return '<div class="info">• <b>'+esc(x.fr)+'</b> em '+esc(x.n)+' ('+fd(x.d)+') — <b>'+(x.km<0.5?'mesma fazenda':fn(x.km)+' km')+'</b></div>'; }).join('');
     box.innerHTML=hb; renderTal(); avisoLonge();
+    var nn=$('#g-fzn'); if(nn){ nn.value=normFazenda(nn.value); nn.addEventListener('input',function(){ var p=nn.selectionStart, a=nn.value, b=normFazenda(a).replace(/^$/,''); if(/ $/.test(a) && b) b+=' '; if(a!==b){ nn.value=b; try{ nn.setSelectionRange(Math.min(p,b.length),Math.min(p,b.length)); }catch(e){} } }); }
   }
   function avisoLonge(){
     var f=fazInfo(G.cod), ha=nb($('#g-ha').value), fl=(E.dados&&E.dados.frotaLocal)||{}, el=$('#g-longe');
@@ -1389,7 +1401,7 @@ function tAbrir(editN){
     if(!/^\d{3,7}$/.test(n)) return msg.innerHTML='<div class="erro">Digite o número da OS.</div>';
     if(!o && osInfo(n) && osInfo(n).area) return msg.innerHTML='<div class="erro">A OS '+esc(n)+' já está aberta ('+esc(osInfo(n).fazenda||'')+').</div>';
     if(!f) return msg.innerHTML='<div class="erro">Escolha a fazenda da lista.</div>';
-    var nome=f.n||($('#g-fzn')?$('#g-fzn').value.trim():''); if(!nome) return msg.innerHTML='<div class="erro">Informe o nome da fazenda.</div>';
+    var nome=normFazenda(f.n||($('#g-fzn')?$('#g-fzn').value:'')); if(!nome) return msg.innerHTML='<div class="erro">Informe o nome da fazenda.</div>';
     if(!ha||ha<=0) return msg.innerHTML='<div class="erro">Informe a área total.</div>';
     var ini=$('#g-ini').value, fim=$('#g-fim').value; if(ini&&fim&&fim<ini) return msg.innerHTML='<div class="erro">O final previsto está antes do início.</div>';
     var tal=Object.keys(G.tal).sort(function(a,b){ return (+a)-(+b); });
