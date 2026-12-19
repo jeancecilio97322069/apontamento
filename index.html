@@ -99,11 +99,18 @@ function telChave(t){ var d=telLimpo(t); if(d.length<10) return ''; return d.sli
 var STATUS = ['ABERTA','EM_EXECUCAO','FINALIZADA_CAMPO','PROCESSADA','ENVIADA','PAGA'];
 var STATUS_NOME = {ABERTA:'Aberta',EM_EXECUCAO:'Em execução',FINALIZADA_CAMPO:'Finalizada em campo',PROCESSADA:'Processada (SHP)',ENVIADA:'Enviada à usina',PAGA:'Paga'};
 
-// padrão de nome de fazenda: MAIÚSCULAS, sem acento e sem pontuação (só letras, números e espaço)
+// padrão de nome de fazenda: MAIÚSCULAS, sem acento e sem pontuação (só letras, números e espaço);
+// números romanos soltos viram números normais (PINDORAMA II -> PINDORAMA 2)
+var ROMANO={I:1,V:5,X:10};
+function romanoParaNum(t){
+  if(!/^(X{0,3})(IX|IV|V?I{0,3})$/.test(t) || !t) return null;
+  var n=0; for(var i=0;i<t.length;i++){ var a=ROMANO[t[i]], b=ROMANO[t[i+1]]||0; n+= a<b ? -a : a; } return n;
+}
 function normFazenda(s){
-  return String(s||'').replace(/^\s*(faz(enda)?|fda)\.?\s*[:\-]?\s*/i,'')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[ºª°]/g,'').replace(/[^A-Za-z0-9 ]+/g,' ')
+  var x=String(s||'').replace(/^\s*(faz(enda)?|fda)\.?\s*[:\-]?\s*/i,'')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[ºª°]/g,'').replace(/['’`´]/g,'').replace(/[^A-Za-z0-9 ]+/g,' ')
     .replace(/\s+/g,' ').trim().toUpperCase();
+  return x.split(' ').map(function(t,i){ var n=i>0?romanoParaNum(t):null; return n?String(n):t; }).join(' ');
 }
 function osNumeros(s){
   return String(s||'').split(/[\/;,\s]+|\be\b/i).map(function(x){return x.trim();}).filter(function(x){return /^\d{3,7}$/.test(x);});
@@ -219,10 +226,32 @@ function CriarCore(S){
       var nomes={}; S.ler('OS').forEach(function(o){ if(o.fazenda_cod && o.fazenda) String(o.fazenda_cod).split(/[,;\/]/).forEach(function(c){ c=c.trim(); if(c && !nomes[c]) nomes[c]=o.fazenda; }); });
       S.ler('FAZENDAS').forEach(function(f){ if(f.nome) nomes[f.codigo]=f.nome; });
       ls.forEach(function(f){ f.nome=normFazenda(nomes[f.codigo]||''); });
+      // fazendas cadastradas à mão (sem perímetro) que não vieram no SHP continuam no cadastro
+      var noShp={}; ls.forEach(function(f){ noShp[f.codigo]=1; });
+      S.ler('FAZENDAS').forEach(function(f){ if(!noShp[f.codigo] && !f.lat && f.nome) ls.push({codigo:f.codigo,lat:'',lon:'',area_ha:'',talhoes:'',atualizado_em:f.atualizado_em,nome:f.nome}); });
       S.limpar('FAZENDAS'); S.inserir('FAZENDAS',ls);
       if(d.talhoes && d.talhoes.length){ S.limpar('TALHOES'); S.inserir('TALHOES',d.talhoes.map(function(t){ return {codigo:String(t.codigo),talhao:String(t.talhao),area_ha:String(t.area_ha)}; })); }
       log(u,'IMPORTOU_FAZENDAS','',ls.length+' fazendas'+(d.origem?' ('+d.origem+')':''));
       return {fazendas:ls.length};
+    },
+    // cadastro de fazendas: dá ou corrige o nome de um código (e cria código sem perímetro, se precisar)
+    salvarFazenda: function(d,u){
+      if(u.papel==='LEITURA') throw new Error('Seu acesso é só de consulta.');
+      var cod=String(d.codigo||'').trim().replace(/\.0+$/,''); if(!/^\d{1,6}$/.test(cod)) throw new Error('Código da fazenda inválido: '+(d.codigo||''));
+      var nome=normFazenda(d.nome); if(!nome) throw new Error('Informe o nome da fazenda.');
+      var f=acharPor('FAZENDAS','codigo',cod);
+      if(f){ if(d.novo) throw new Error('A fazenda '+cod+' já existe'+(f.nome?' ('+f.nome+')':'')+'.'); var antes=f.nome||''; if(antes===nome) return f; f.nome=nome; f.atualizado_em=S.agora(); S.atualizar('FAZENDAS',f); log(u,'EDITOU_FAZENDA','',cod+': '+(antes||'∅')+' → '+nome); return f; }
+      f={codigo:cod,lat:'',lon:'',area_ha:'',talhoes:'',atualizado_em:S.agora(),nome:nome}; S.inserir('FAZENDAS',[f]); log(u,'NOVA_FAZENDA','',cod+' '+nome+' (sem perímetro)'); return f;
+    },
+    // várias de uma vez: linhas "código nome" coladas do Excel
+    colarFazendas: function(d,u){
+      if(u.papel==='LEITURA') throw new Error('Seu acesso é só de consulta.');
+      var r={novas:0,alteradas:0,iguais:0,erros:[]};
+      (d.linhas||[]).forEach(function(x){
+        try{ var f=acharPor('FAZENDAS','codigo',String(x.codigo).trim()), antes=f?f.nome:null; var g=A.salvarFazenda({codigo:x.codigo,nome:x.nome},u);
+          if(!f) r.novas++; else if(antes===g.nome) r.iguais++; else r.alteradas++; }catch(e){ r.erros.push((x.codigo||'?')+': '+e.message); }
+      });
+      return r;
     },
     importarOperadores: function(d,u){
       var ja={}; S.ler('OPERADORES').forEach(function(o){ ja[telChave(o.telefone)]=1; });
