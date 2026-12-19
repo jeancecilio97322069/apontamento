@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f4d2b">
+<meta name="theme-color" content="#0E1411">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Apontamento">
 <link rel="manifest" href="manifest.webmanifest">
@@ -56,6 +57,41 @@ input:focus,textarea:focus{outline:none;border-color:var(--verde2);box-shadow:0 
 .carreg{position:fixed;inset:0;background:rgba(244,246,242,.8);display:none;align-items:center;justify-content:center;font-weight:600;z-index:20}
 .carreg.on{display:flex}
 a{color:var(--verde2)}
+/* ===== tema Cabine ===== */
+:root{--verde:#121A15;--verde2:#B8F15A;--claro:#1E2B22;--borda:#2E4135;--txt:#E9F0EA;--sub:#93A69A;--fundo:#0E1411;--card:#16201A;--erro:#FF7B72;--alerta:#FFB547}
+html,body{font-family:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.cond,h2{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:.01em}
+h2{font-size:26px;text-transform:uppercase}
+header{background:var(--fundo);border-bottom:1px solid #1E2B22}
+header b{font-family:"Barlow Condensed",sans-serif;font-size:20px;letter-spacing:.02em;text-transform:uppercase}
+.net{background:transparent;border:1.5px solid #3C5A45;color:#B8F15A;font-weight:700;text-transform:uppercase}
+.net.off{background:#3A2C10;border-color:#FFB547;color:#FFB547}
+.card{background:var(--card);border-color:#243329;border-radius:16px}
+input,select,textarea{background:#0E1411;border-color:#3C5A45;color:var(--txt)}
+input::placeholder{color:#62786A}
+input:focus,textarea:focus{border-color:#B8F15A;box-shadow:0 0 0 3px #2F4A22}
+.btn{background:transparent;border-color:#3C5A45;color:var(--txt);border-radius:16px}
+.btn.p{background:#B8F15A;border-color:#B8F15A;color:#0E1411;font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+.btn.w{background:#25D366;border-color:#25D366;color:#06260F}
+.chip{background:transparent;border-color:#3C5A45;color:var(--txt)}
+.chip.on{background:#1E2B22;border-color:#B8F15A;box-shadow:inset 0 0 0 1px #B8F15A}
+.prog{background:#243329}
+.prog i{background:#B8F15A}
+.aviso{background:#2A2210;border-color:#5A4417;color:#FFD99A}
+.erro{background:#3A1A18;border-color:#7A2E28;color:#FFC2BC}
+.ok{background:#1B3A22;border-color:#2F6B3C;color:#B8F15A}
+.foto{border-color:#243329}
+.hist{border-bottom-color:#22302A}
+.st.env{background:#1B3A22;color:#9BE3A8}.st.pend{background:#3A2C10;color:#FFB547}.st.err{background:#3A1A18;color:#FF9B93}.st.conf{background:#1B2A44;color:#9EC2FF}
+.demo{background:#2A2210;color:#FFD99A}
+.carreg{background:rgba(14,20,17,.85);color:var(--txt)}
+.saud{font-size:14px;color:var(--sub);margin:4px 2px 0}
+.nomeg{font-family:"Barlow Condensed",sans-serif;font-size:30px;font-weight:700;text-transform:uppercase;margin:0 2px 12px;line-height:1.1}
+.perb{display:flex;gap:6px;margin-bottom:8px}
+.perb button{flex:1;background:transparent;border:1px solid #3C5A45;color:#AFC0B4;border-radius:9px;padding:6px 0;font:inherit;font-size:13px;font-weight:600}
+.perb button.on{background:#B8F15A;border-color:#B8F15A;color:#0E1411}
+.anel{width:54px;height:54px;border-radius:27px;flex:none;display:flex;align-items:center;justify-content:center}
+.anel span{width:42px;height:42px;border-radius:21px;background:var(--card);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
 </style>
 </head>
 <body>
@@ -295,6 +331,15 @@ function CriarCore(S){
       var ant=o.status; o.status=d.status; o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o);
       log(u,'STATUS',o.os,STATUS_NOME[ant]+' → '+STATUS_NOME[d.status]+(d.motivo?' ('+d.motivo+')':'')); return o;
     },
+    mudarStatusLote: function(d,u){
+      if(u.papel==='LEITURA') throw new Error('Seu acesso é só de consulta.');
+      if(sidx(d.status)<0) throw new Error('Status inválido');
+      var r={ok:0,erros:[]};
+      (d.lista||[]).slice(0,300).forEach(function(n){ try{ var o=acharOS(n); if(!o) throw new Error('não encontrada');
+        if(sidx(d.status)<sidx(o.status) && !String(d.motivo||'').trim()) throw new Error('volta de etapa sem motivo');
+        if(o.status!==d.status){ A.mudarStatus({os:n,status:d.status,motivo:(d.motivo?d.motivo+' · ':'')+'em lote'},u); } r.ok++; }catch(e){ r.erros.push(n+': '+e.message); } });
+      return r;
+    },
     // lançamento (manual ou importado) + arquivos anexos num passo só
     importarEvento: function(d,u){
       var l=d.lanc||{};
@@ -513,6 +558,10 @@ function CriarCore(S){
     var at={}; S.ler('OS').forEach(function(o){ if(o.atividade) String(o.atividade).split(/\s*;\s*/).forEach(function(a){ if(a) at[a]=1; }); }); r.atividades=Object.keys(at).sort();
     r.listas={}; ['frente','processo','subprocesso','centro_custo','grupo'].forEach(function(c){ var m={}; S.ler('OS').forEach(function(o){ if(o[c]) m[o[c]]=1; }); r.listas[c]=Object.keys(m).sort(); });
     r.ia=!!(S.iaAtiva&&S.iaAtiva());
+    // produção recente (todos os operadores) para a métrica de hectares por período
+    var lim=S.hoje(), dl=new Date(lim+'T12:00:00'); dl.setDate(dl.getDate()-31); var desde=dl.toISOString().slice(0,10);
+    r.prod=S.ler('LANC').filter(function(l){ return l.origem==='OPERADOR' && l.status!=='DESCARTADO' && l.tipo==='LANCAMENTO' && l.data>=desde; })
+      .map(function(l){ return {d:l.data,h:l.hora,ha:num(l.ha),os:l.os,c:l.status==='A_CONFERIR'?1:0}; });
     // onde cada frota trabalhou por último (para avisar distância ao abrir OS)
     var OSm={}; S.ler('OS').forEach(function(o){ OSm[o.os]=o; });
     var ult={}; S.ler('LANC').forEach(function(l){
@@ -1198,10 +1247,10 @@ async function extrato(id){
 }
 
 /* ================= TELAS ================= */
-function tela(nome, arg){
+function tela(nome, arg){ E.telaAtual=nome;
   if(!nome) nome = !E.token ? 'login' : 'inicio';
   tela.atual=nome; tela.arg=arg;
-  $('#h-nome').textContent = E.token && E.nome ? E.nome : 'Apontamento de Aplicação';
+  $('#h-nome').innerHTML = 'Apontamento <span style="color:#B8F15A">de Aplicação</span>';
   ({login:tLogin, inicio:tInicio, novo:tNovo, feito:tFeito, abrir:tAbrir, osg:tOSg, listaOS:tListaOS, lancg:tLancG}[nome])(arg);
   window.scrollTo(0,0);
 }
@@ -1229,7 +1278,8 @@ function tInicio(){
   var hs=(E.hist||[]).slice(-25).reverse();
   var av=avisos();
   var h=(av.length?'<div class="erro"><b>Aviso do escritório</b>'+av.map(function(x){ return '<div style="margin-top:6px">OS '+esc(x.os)+' · '+fd(x.data)+' · '+esc(x.aviso)+'</div>'; }).join('')+'<br><button class="btn s" onclick="limparAvisos()">Entendi</button></div>':'')+
-    '<div id="pend"></div>'+(gestor()?blocoGestor():'')+'<button class="btn p" style="font-size:20px;padding:20px" onclick="tela(\'novo\')">＋ Novo apontamento</button><br>';
+    '<div class="saud">'+saudacao()+(gestor()?', gestor':'')+'</div><div class="nomeg">'+esc(E.nome||'')+'</div><div id="pend"></div>'+
+    '<button class="btn p" style="padding:20px;margin-bottom:12px" onclick="tela(\'novo\')">＋ Novo apontamento</button>'+(gestor()?blocoGestor():'')+'<div style="height:4px"></div>';
   var prog=(E.dados&&E.dados.prog||[]).filter(function(p){return p.data===hoje();});
   if(prog.length) h+='<div class="card"><b>Sua programação de hoje</b>'+prog.map(function(p){ var o=osInfo(p.os[0]); return '<div class="info">OS <b>'+esc(p.os.join('/'))+'</b>'+(o&&o.fazenda?' · '+esc(o.fazenda):'')+' · frota '+esc(p.frota)+(p.turno?' · turno '+esc(p.turno):'')+'</div>'; }).join('')+'</div>';
   h+='<div class="card"><b>Meus apontamentos</b>';
@@ -1360,15 +1410,33 @@ var ST_NOME={ABERTA:'aberta',EM_EXECUCAO:'em execução',FINALIZADA_CAMPO:'final
 function osAbertas(){ return ((E.dados&&E.dados.os)||[]).filter(function(o){ return o.status==='ABERTA'||o.status==='EM_EXECUCAO'; }); }
 function linhaOS(o){
   var p=o.area?Math.min(100,Math.round((o.real||0)/o.area*100)):0;
+  if(document.getElementById('lst')===null && E.telaAtual==='inicio') return '<div class="card" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer;display:flex;gap:14px;align-items:center;padding:12px 14px;margin-bottom:10px">'+
+    '<div class="anel" style="background:conic-gradient(#B8F15A 0 '+p+'%,#243329 '+p+'% 100%)"><span>'+p+'%</span></div><div style="flex:1;min-width:0"><div class="cond" style="font-size:20px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">OS '+esc(o.os)+' · '+esc(o.fazenda||'?')+'</div>'+
+    '<div class="sub">'+(o.area?'faltam <b style="color:var(--txt)">'+fn(Math.max(0,o.area-(o.real||0)))+' ha</b> de '+fn(o.area):fn(o.real)+' ha')+(o.subprocesso?' · '+esc(o.subprocesso):'')+'</div></div><span style="color:var(--sub);font-size:22px">›</span></div>';
   return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>OS '+esc(o.os)+'</b> · '+esc(o.fazenda||'?')+
     '<small>'+(o.subprocesso||o.atividade?esc(o.subprocesso||o.atividade)+' · ':'')+(o.area?fn(o.real)+' de '+fn(o.area)+' ha':fn(o.real)+' ha')+(o.data?' · '+fd(o.data):'')+'</small>'+
     (o.area?'<div class="prog" style="margin:4px 0 0"><i style="width:'+p+'%"></i></div>':'')+'</div><span class="st '+(o.status==='FINALIZADA_CAMPO'?'env':'conf')+'">'+esc(ST_NOME[o.status]||o.status)+'</span></div>';
 }
+function saudacao(){ var h=new Date().getHours(); return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'; }
+// hectares apontados (todos os operadores) no período escolhido
+function haPeriodo(per){
+  var agora=Date.now(), ini;
+  if(per==='24h') ini=agora-24*3600e3; else if(per==='hoje'){ var d=new Date(); d.setHours(0,0,0,0); ini=d.getTime(); }
+  else { var d2=new Date(); d2.setHours(0,0,0,0); ini=d2.getTime()-((+per||7)-1)*86400e3; }
+  var tot=0, n=0, os={}; ((E.dados&&E.dados.prod)||[]).forEach(function(l){ var t=new Date(l.d+'T'+(l.h||'12:00')+':00').getTime(); if(t>=ini && t<=agora){ tot+=+l.ha||0; n++; os[l.os]=1; } });
+  return {tot:tot,n:n,nos:Object.keys(os).length};
+}
 function blocoGestor(){
   var ab=osAbertas().sort(function(a,b){ return (b.data||'')<(a.data||'')?-1:1; });
-  return '<button class="btn p" style="font-size:20px;padding:20px;background:#17301f;border-color:#17301f" onclick="tela(\'abrir\')">＋ Abrir OS</button>'+
-    '<div class="card" style="margin-top:12px"><b>OS em andamento ('+ab.length+')</b>'+(ab.length?ab.slice(0,8).map(linhaOS).join(''):'<div class="info">Nenhuma OS aberta.</div>')+
-    (ab.length>8?'<button class="btn s" style="margin-top:8px" onclick="tela(\'listaOS\')">Ver todas</button>':'')+'</div>';
+  var per=E.perG||'hoje', P=haPeriodo(per), conf=((E.dados&&E.dados.prod)||[]).filter(function(l){ return l.c; }).length;
+  var rot={'24h':'24 h',hoje:'Hoje','7':'7 dias','30':'30 dias'}, ordem=['24h','hoje','7','30'];
+  return '<div class="card"><div class="perb">'+ordem.map(function(k){ return '<button class="'+(per===k?'on':'')+'" onclick="E.perG=\''+k+'\';gravar();tela(\'inicio\')">'+rot[k]+'</button>'; }).join('')+'</div>'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub" style="font-weight:700;letter-spacing:.08em">'+rot[per].toUpperCase()+'</div>'+
+    '<div class="cond" style="font-size:52px;font-weight:700;line-height:1;color:#B8F15A">'+fn(P.tot)+'<span style="font-size:22px;color:var(--txt)"> ha</span></div><div class="sub">'+P.n+' apontamento(s) em '+P.nos+' OS</div></div>'+
+    '<div style="text-align:right;font-size:14px"><div><b style="font-size:20px">'+ab.length+'</b> OS abertas</div>'+(conf?'<div style="color:#FFB547"><b style="font-size:20px">'+conf+'</b> a conferir</div>':'')+'</div></div></div>'+
+    '<button class="btn" style="font-family:\'Barlow Condensed\',sans-serif;font-size:21px;font-weight:700;letter-spacing:.03em;padding:16px;margin-bottom:12px" onclick="tela(\'abrir\')">＋ ABRIR OS</button>'+
+    '<div class="sub" style="font-weight:700;letter-spacing:.08em;margin:4px 2px 8px">OS EM ANDAMENTO ('+ab.length+')</div>'+(ab.length?ab.slice(0,8).map(linhaOS).join(''):'<div class="card info">Nenhuma OS aberta.</div>')+
+    (ab.length>8?'<button class="btn s" style="margin-bottom:12px" onclick="tela(\'listaOS\')">Ver todas</button>':'');
 }
 function tListaOS(){
   var ab=osAbertas().sort(function(a,b){ return a.os<b.os?-1:1; });
