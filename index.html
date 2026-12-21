@@ -112,7 +112,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbxRvUE_okhmSOsbx0-ar1h_Ux
        pasta, salvarArquivo, lixeira, thumb
 */
 var ABAS = {
-  OS: ['os','fazenda_cod','fazenda','atividade','area_os','area_pg','data_abertura','status','obs','pasta_id','criado_por','criado_em','atualizado_por','atualizado_em','talhoes','inicio_prev','final_prev','frente','processo','subprocesso','centro_custo','grupo','bloco','requisitante'],
+  OS: ['os','fazenda_cod','fazenda','atividade','area_os','area_pg','data_abertura','status','obs','pasta_id','criado_por','criado_em','atualizado_por','atualizado_em','talhoes','inicio_prev','final_prev','frente','processo','subprocesso','centro_custo','grupo','bloco','requisitante','amarrada'],
   LANC: ['id','os','tipo','data','hora','operador','frota','turno','ha','origem','autor_msg','texto','status','chave','obs','criado_por','criado_em','conferido_por','conferido_em'],
   ARQ: ['id','os','tipo','nome','file_id','mime','tamanho','hash','lanc_id','enviado_por','enviado_em','usina_em','usina_por','usina_obs','reenvios'],
   LOG: ['quando','quem','acao','os','detalhe'],
@@ -156,6 +156,18 @@ function CriarCore(S){
   function sidx(s){ return STATUS.indexOf(s); }
   function log(u,acao,os,det){ S.inserir('LOG',[{quando:S.agora(),quem:u.email,acao:acao,os:os||'',detalhe:det||''}]); }
   function acharOS(n){ n=String(n||'').trim(); var l=S.ler('OS'); for(var i=0;i<l.length;i++) if(l[i].os===n) return l[i]; return null; }
+  // OS amarradas: mesma aplicação com mais de uma OS da usina. O apontamento numa vale para o conjunto.
+  function grupoOS(n){
+    n=String(n||'').trim(); var g={}; g[n]=1; var l=S.ler('OS'), mudou=true;
+    while(mudou){ mudou=false; l.forEach(function(o){ var ms=osNumeros(o.amarrada); if(!ms.length) return;
+      var dentro=g[o.os]||ms.some(function(m){ return g[m]; }); if(!dentro) return;
+      [o.os].concat(ms).forEach(function(m){ if(!g[m]){ g[m]=1; mudou=true; } }); }); }
+    return Object.keys(g).sort(function(a,b){ return (+a)-(+b); });
+  }
+  function gravarGrupo(ns,u){
+    ns.forEach(function(m){ var o=acharOS(m); if(!o) return; var v=ns.filter(function(x){ return x!==m; }).join(', ');
+      if(String(o.amarrada||'')!==v){ o.amarrada=v; o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o); } });
+  }
   function acharPor(aba,campo,val){ var l=S.ler(aba); for(var i=0;i<l.length;i++) if(String(l[i][campo])===String(val)) return l[i]; return null; }
   function num(v){ var n=parseFloat(String(v).replace(',','.')); return isNaN(n)?0:n; }
 
@@ -500,7 +512,7 @@ function CriarCore(S){
     return op;
   }
   function realizadoOS(n){
-    var t=0; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO' && l.os===n) t+=num(l.ha); }); return Math.round(t*100)/100;
+    var g=grupoOS(n), t=0; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO' && g.indexOf(l.os)>=0) t+=num(l.ha); }); return Math.round(t*100)/100;
   }
   function chaveNome(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim().split(/\s+/)[0]||''; }
   var OP = {
@@ -512,14 +524,19 @@ function CriarCore(S){
     opDados: function(d){
       var op=opAuth(d), hoje=S.hoje(), ontem=S.ontem(), meu=chaveNome(op.nome);
       var real={}; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO') real[l.os]=(real[l.os]||0)+num(l.ha); });
-      var ehG=op.perfil==='GESTOR', quem={};
+      var ehG=op.perfil==='GESTOR', quem={}, OSall=S.ler('OS'), grp={};
+      OSall.forEach(function(o){ if(String(o.amarrada||'').trim() && !grp[o.os]){ var g=grupoOS(o.os); g.forEach(function(m){ grp[m]=g; }); } });
+      var realP=real; real={}; var areaG={};
+      OSall.forEach(function(o){ var g=grp[o.os]; if(!g) return; var t=0,a=0; g.forEach(function(m){ t+=realP[m]||0; var x=acharOS(m); a+=x?num(x.area_os)||0:0; }); real[o.os]=t; areaG[o.os]=a; });
+      Object.keys(realP).forEach(function(k){ if(!grp[k]) real[k]=realP[k]; });
       if(ehG){ S.ler('OPERADORES').forEach(function(x){ quem['gestor:'+telLimpo(x.telefone)]=x.nome; quem['op:'+telLimpo(x.telefone)]=x.nome; });
         S.ler('USUARIOS').forEach(function(x){ quem[String(x.email).toLowerCase()]=x.nome||x.email; }); }
       // gestor vê todas as OS (qualquer etapa); operador só as que ainda recebem apontamento
-      var os=S.ler('OS').filter(function(o){ return ehG || (o.status!=='PAGA' && o.status!=='ENVIADA'); }).map(function(o){
+      var os=OSall.filter(function(o){ return ehG || (o.status!=='PAGA' && o.status!=='ENVIADA'); }).map(function(o){
         return {os:o.os,fazenda:o.fazenda,cod:o.fazenda_cod,area:num(o.area_os)||null,real:Math.round((real[o.os]||0)*100)/100,status:o.status,
           atividade:o.atividade,data:o.data_abertura,talhoes:o.talhoes,obs:o.obs,por:o.criado_por,porNome:ehG?(quem[String(o.criado_por||'').toLowerCase()]||(/^gestor:|^op:/.test(o.criado_por||'')?'':o.criado_por)||''):'',criadoEm:ehG?o.criado_em:'',
-          ini:o.inicio_prev,fim:o.final_prev,frente:o.frente,processo:o.processo,subprocesso:o.subprocesso,ccusto:o.centro_custo,grupo:o.grupo,bloco:o.bloco,req:o.requisitante}; });
+          ini:o.inicio_prev,fim:o.final_prev,frente:o.frente,processo:o.processo,subprocesso:o.subprocesso,ccusto:o.centro_custo,grupo:o.grupo,bloco:o.bloco,req:o.requisitante,
+          am:grp[o.os]?grp[o.os].filter(function(m){ return m!==o.os; }):undefined, aG:grp[o.os]?Math.round(areaG[o.os]*100)/100||null:undefined}; });
       var prog=[]; S.ler('LANC').forEach(function(l){
         if(l.origem==='PLANILHA' && (l.data===hoje||l.data===ontem) && chaveNome(l.operador)===meu) prog.push({data:l.data,os:osNumeros(l.os),frota:l.frota,turno:l.turno});
       });
@@ -604,23 +621,55 @@ function CriarCore(S){
     }
     if(!ex) log(u,'GESTOR_ABRIU_OS',n,op.nome+' · '+nome+' · '+area+' ha'+(tal?' · talhões '+tal:''));
     if(fz && fz.nome!==nome){ fz.nome=nome; S.atualizar('FAZENDAS',fz); }
+    if(e.amarrar!==undefined) amarrarOS(n, e.amarrar, dados, u, op);
     [e.foto].concat(e.fotos||[]).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+dados.data_abertura+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||''},u); });
     return {ok:true, os:n, fazenda:nome, real:realizadoOS(n)};
   };
+  // amarra outras OS da mesma fazenda à OS n (cria as que ainda não existem com os mesmos dados)
+  function amarrarOS(n, lista, dados, u, op){
+    var vistos={}, alvo=[];
+    (lista||[]).forEach(function(x){ var m=String(x&&x.os!==undefined?x.os:x).replace(/\D/g,''); if(!m||m===n||vistos[m]) return;
+      if(!/^\d{3,7}$/.test(m)) throw new Error('Número de OS amarrada inválido: '+m+'.'); vistos[m]=1; alvo.push({os:m, area:x&&x.area}); });
+    if(alvo.length>5) throw new Error('No máximo 5 OS amarradas.');
+    var antes=grupoOS(n).filter(function(m){ return m!==n; });
+    alvo.forEach(function(x){
+      var ex=acharOS(x.os), a=num(x.area);
+      if(ex){
+        if(ex.fazenda_cod && String(ex.fazenda_cod)!==String(dados.fazenda_cod)) throw new Error('A OS '+x.os+' é de outra fazenda ('+(ex.fazenda||ex.fazenda_cod)+'). Só dá para amarrar OS da mesma fazenda.');
+        var g2=grupoOS(x.os).filter(function(m){ return m!==x.os; }); if(g2.length && g2.indexOf(n)<0 && antes.indexOf(x.os)<0) throw new Error('A OS '+x.os+' já está amarrada com a OS '+g2.join(', ')+'.');
+        podeMexer(x.os);
+        if(!(ex.area_os||ex.atividade||ex.fazenda_cod)) S.ler('LANC').forEach(function(l){ if(l.os===x.os && l.status==='A_CONFERIR' && l.origem==='OPERADOR'){ l.status='CONFIRMADO'; l.obs=''; l.conferido_por='gestor'; l.conferido_em=S.agora(); S.atualizar('LANC',l); } });
+        if(!ex.fazenda_cod){ for(var k in dados) if(k!=='area_os' && k!=='obs' && !ex[k]) ex[k]=dados[k]; }
+        if(a>0 && String(ex.area_os||'')!==String(a)) ex.area_os=String(a);
+        S.atualizar('OS',ex);
+      } else {
+        criarOS({os:x.os,fazenda_cod:dados.fazenda_cod,fazenda:dados.fazenda,atividade:dados.atividade,area_os:a>0?String(a):'',data_abertura:dados.data_abertura,obs:'',_origem:'gestor '+op.nome},u,'ABERTA');
+        var o=acharOS(x.os); for(var k2 in dados) if(k2!=='area_os' && k2!=='obs') o[k2]=dados[k2]; o.area_os=a>0?String(a):''; S.atualizar('OS',o);
+        log(u,'GESTOR_ABRIU_OS',x.os,op.nome+' · amarrada à OS '+n);
+      }
+    });
+    var novos=alvo.map(function(x){ return x.os; });
+    antes.forEach(function(m){ if(novos.indexOf(m)<0){ var o=acharOS(m); if(o){ o.amarrada=''; S.atualizar('OS',o); } } });
+    var g=[n].concat(novos); if(g.length===1){ var o1=acharOS(n); if(o1 && o1.amarrada){ o1.amarrada=''; S.atualizar('OS',o1); } }
+    else gravarGrupo(g,u);
+    var desc=novos.join(', ')||'nenhuma', era=antes.join(', ')||'nenhuma';
+    if(desc!==era) log(u,'GESTOR_AMARROU_OS',n,op.nome+': OS amarradas '+era+' → '+desc);
+  }
   // lê a foto da "Ordem de Serviço" impressa da usina e devolve os campos para o gestor conferir
   OP.opLerOrdem = function(d){
     opGestor(d);
     if(!(S.iaAtiva&&S.iaAtiva()) || !S.ia) throw new Error('A leitura automática não está ativa no portal (chave da IA). Preencha os campos à mão.');
     if(!d.foto || !d.foto.b64) throw new Error('Foto não recebida.');
     var prompt=['Você lê a foto de uma "Ordem de Serviço" impressa de usina de cana (Brasil). Devolva SÓ um JSON com estas chaves (string vazia se não houver):',
-      '{"os":"número da ordem de serviço","abertura":"AAAA-MM-DD","inicio_prev":"AAAA-MM-DD","final_prev":"AAAA-MM-DD","area_total":"número com ponto decimal",',
+      '{"os":"número da ordem de serviço (se a folha tiver mais de uma OS, todos os números separados por espaço)","abertura":"AAAA-MM-DD","inicio_prev":"AAAA-MM-DD","final_prev":"AAAA-MM-DD","area_total":"número com ponto decimal",',
       '"fazenda_cod":"código numérico da fazenda (coluna Fazenda)","fazenda":"nome da fazenda",',
       '"atividade_cod":"só o código numérico da primeira Atividade Agrícola (ex.: 1035)","frente":"código - descrição (campo Frente)","processo":"código - descrição (campo Processo)","subprocesso":"código - descrição (campo SubProcesso)","centro_custo":"código - descrição (campo C. Custo)"}',
       'Abertura é o campo "Abertura" (não a data do cabeçalho). Início/Final previsto são "Inicio Prev." e "Final Prev.". Área total é o campo "Área Total".',
       'Datas no papel estão em DD/MM/AAAA. Números com vírgula decimal (171,73) viram 171.73. Não invente nada que não esteja legível.'].join('\n');
     var r=S.ia(prompt, {b64:d.foto.b64, mime:d.foto.mime||'image/jpeg'})||{};
     function dt(v){ v=String(v||''); var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v)||null; if(m) return m[0]; m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(v); if(!m) return ''; var y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); }
-    var out={os:String(r.os||'').replace(/\D/g,''),abertura:dt(r.abertura),inicio_prev:dt(r.inicio_prev),final_prev:dt(r.final_prev),area_total:num(r.area_total)||'',
+    var nsO=osNumeros(r.os);
+    var out={os:nsO[0]||String(r.os||'').replace(/\D/g,''),amarrar:nsO.slice(1),abertura:dt(r.abertura),inicio_prev:dt(r.inicio_prev),final_prev:dt(r.final_prev),area_total:num(r.area_total)||'',
       fazenda_cod:String(r.fazenda_cod||'').replace(/\D/g,''),fazenda:normFazenda(r.fazenda||''),
       atividade:String(r.atividade_cod||'').replace(/\D/g,''),frente:String(r.frente||''),processo:String(r.processo||''),subprocesso:String(r.subprocesso||''),centro_custo:String(r.centro_custo||'')};
     var ex=out.os?acharOS(out.os):null; if(ex && (ex.area_os||ex.atividade)) out.jaExiste=ex.fazenda||true;
@@ -639,9 +688,9 @@ function CriarCore(S){
   var TIPOS_DOC=['DOC_OS','MAPA','FECHAMENTO','OUTRO'];
   OP.opDocsOS = function(d){
     var op=opAuth(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
-    var ls=S.ler('ARQ').filter(function(a){ return a.os===n && TIPOS_DOC.indexOf(a.tipo)>=0 && a.status!=='DESCARTADO'; });
+    var g=grupoOS(n), ls=S.ler('ARQ').filter(function(a){ return g.indexOf(a.os)>=0 && TIPOS_DOC.indexOf(a.tipo)>=0 && a.status!=='DESCARTADO'; });
     return {os:n, docs:ls.slice(-24).map(function(a){ var img=/^image\//.test(a.mime||''), th=''; if(img){ try{ th=S.thumb(a.file_id)||''; }catch(e){} }
-      return {id:a.id,tipo:a.tipo,nome:a.nome,mime:a.mime,em:a.enviado_em,img:img,thumb:th}; })};
+      return {id:a.id,os:a.os,tipo:a.tipo,nome:a.nome,mime:a.mime,em:a.enviado_em,img:img,thumb:th}; })};
   };
   OP.opArquivo = function(d){
     var op=opAuth(d), a=acharPor('ARQ','id',d.id); if(!a) throw new Error('Arquivo não encontrado.');
@@ -660,8 +709,9 @@ function CriarCore(S){
     var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
     var u={email:'gestor:'+telLimpo(op.telefone),nome:op.nome,papel:'GESTOR'};
     if(sidx(o.status)>=sidx('FINALIZADA_CAMPO')) throw new Error('A OS '+n+' já está como '+STATUS_NOME[o.status]+'.');
-    avancar(n,'FINALIZADA_CAMPO',u,'finalizada pelo gestor '+op.nome+(d.obs?' — '+d.obs:''));
-    return {ok:true, status:'FINALIZADA_CAMPO'};
+    var g=grupoOS(n);
+    g.forEach(function(m){ avancar(m,'FINALIZADA_CAMPO',u,'finalizada pelo gestor '+op.nome+(m!==n?' (amarrada à OS '+n+')':'')+(d.obs?' — '+d.obs:'')); });
+    return {ok:true, status:'FINALIZADA_CAMPO', os:g};
   };
   // aplica a correção de OS/frota/ha/turno/data/obs num apontamento e devolve a lista do que mudou
   function editarLanc(l,c,u){
@@ -682,11 +732,12 @@ function CriarCore(S){
   // gestor: produção e prints de uma OS (todos os operadores)
   OP.opProducaoOS = function(d){
     opGestor(d); var n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
-    var fotos={}; S.ler('ARQ').forEach(function(a){ if(a.lanc_id && a.os===n && /^image\//.test(a.mime||'image/')) (fotos[a.lanc_id]=fotos[a.lanc_id]||[]).push(a.id); });
-    var ls=S.ler('LANC').filter(function(l){ return l.os===n && l.tipo==='LANCAMENTO' && l.origem!=='PLANILHA'; }).map(function(l){
-      return {id:l.id,data:l.data,hora:l.hora,operador:l.operador,frota:l.frota,turno:l.turno,ha:num(l.ha),origem:l.origem,status:l.status,obs:l.obs,por:l.conferido_por,fotos:fotos[l.id]||[]};
+    var g=grupoOS(n), fotos={}; S.ler('ARQ').forEach(function(a){ if(a.lanc_id && g.indexOf(a.os)>=0 && /^image\//.test(a.mime||'image/')) (fotos[a.lanc_id]=fotos[a.lanc_id]||[]).push(a.id); });
+    var ls=S.ler('LANC').filter(function(l){ return g.indexOf(l.os)>=0 && l.tipo==='LANCAMENTO' && l.origem!=='PLANILHA'; }).map(function(l){
+      return {id:l.id,os:l.os,data:l.data,hora:l.hora,operador:l.operador,frota:l.frota,turno:l.turno,ha:num(l.ha),origem:l.origem,status:l.status,obs:l.obs,por:l.conferido_por,fotos:fotos[l.id]||[]};
     }).sort(function(a,b){ return (a.data+a.hora)<(b.data+b.hora)?-1:1; });
-    return {os:n, status:o.status, bloqueada:sidx(o.status)>=sidx('PROCESSADA'), lancs:ls, real:realizadoOS(n), area:num(o.area_os)||null};
+    var aG=0; g.forEach(function(m){ var x=acharOS(m); aG+=x?num(x.area_os)||0:0; });
+    return {os:n, status:o.status, bloqueada:sidx(o.status)>=sidx('PROCESSADA'), lancs:ls, real:realizadoOS(n), area:Math.round(aG*100)/100||null, am:g.filter(function(m){ return m!==n; })};
   };
   // gestor: miniaturas / foto inteira dos prints (só arquivos ligados a apontamentos)
   OP.opFotos = function(d){
@@ -701,7 +752,8 @@ function CriarCore(S){
     if(l.status==='DESCARTADO') throw new Error('Esse apontamento já foi excluído.');
     podeMexer(l.os);
     var antes=l.os;
-    if(d.acao==='excluir'){
+    var oper=d.oper||(d.acao==='excluir'||d.acao==='editar'?d.acao:'editar');
+    if(oper==='excluir'){
       if(!String(d.motivo||'').trim()) throw new Error('Informe o motivo da exclusão.');
       l.status='DESCARTADO'; l.conferido_por='gestor:'+op.nome; l.conferido_em=S.agora();
       l.obs=(l.obs?l.obs+' · ':'')+'excluído pelo gestor '+op.nome+': '+d.motivo;
@@ -737,7 +789,7 @@ function CriarCore(S){
         conferido_por:oficial?'app':'',conferido_em:oficial?S.agora():''};
       S.inserir('LANC',[reg]);
       [e.foto].concat(e.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'PRINT',nome:'APONT_'+n+'_'+reg.data+'_'+(reg.hora||'').replace(':','')+'_'+op.nome.split(' ')[0]+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||'',lanc_id:reg.id},u); });
-      if(oficial) avancar(n,'EM_EXECUCAO',u,'apontamento do operador');
+      if(oficial) grupoOS(n).forEach(function(m){ avancar(m,'EM_EXECUCAO',u,'apontamento do operador'+(m!==n?' na OS amarrada '+n:'')); });
       log(u,'APONTAMENTO',n,op.nome+' frota '+reg.frota+' '+reg.ha+' ha'+(e.foto?' +foto':''));
       var o=acharOS(n);
       return {ok:true, real:realizadoOS(n), area:o?num(o.area_os)||null:null, fazenda:o?o.fazenda:'', status:reg.status};
@@ -1107,7 +1159,7 @@ var Mock = (function(){
       });
     },
     op: function(acao,d){
-      return new Promise(function(res,rej){ setTimeout(function(){ try{ var fn=core.OP[acao]; if(!fn) throw new Error('Ação desconhecida'); res(JSON.parse(JSON.stringify(fn(JSON.parse(JSON.stringify(d||{})))))); }catch(e){ rej(e); } }, 120); });
+      return new Promise(function(res,rej){ setTimeout(function(){ try{ var fn=core.OP[acao]; if(!fn) throw new Error('Ação desconhecida'); var dd=Object.assign({acao:acao},JSON.parse(JSON.stringify(d||{}))); if(dd.acao!==acao) throw new Error('Ação não permitida.'); res(JSON.parse(JSON.stringify(fn(dd)))); }catch(e){ rej(e); } }, 120); });
     },
     zerar: function(){ T=vazio(); T.FROTAS=FROTAS_INICIAIS.slice(); gravar(); },
     arquivo: function(id){ return FILES[id]; }
@@ -1222,15 +1274,19 @@ async function sincronizar(){
 }
 function atualizarOSLocal(n, real, area, faz){
   if(!E.dados) return; var o=(E.dados.os||[]).find(function(x){return x.os===n;});
-  if(o){ if(real!==undefined) o.real=real; if(area) o.area=area; } else E.dados.os.push({os:n,fazenda:faz||'',area:area||null,real:real||0});
+  if(o){ if(real!==undefined) grupoDe(o).forEach(function(m){ var x=(E.dados.os||[]).find(function(y){return y.os===m;}); if(x) x.real=real; }); if(area && !(o.am&&o.am.length)) o.area=area; } else E.dados.os.push({os:n,fazenda:faz||'',area:area||null,real:real||0});
   gravar();
 }
 // realizado = último valor do servidor + o que ainda está na fila deste celular
 function realLocal(n){
-  var o=E.dados&&(E.dados.os||[]).find(function(x){return x.os===n;}), base=o?(o.real||0):0;
-  pendentes().forEach(function(h){ if(h.os===n) base+=nb(h.ha)||0; });
+  var o=E.dados&&(E.dados.os||[]).find(function(x){return x.os===n;}), base=o?(o.real||0):0, g=o?grupoDe(o):[n];
+  pendentes().forEach(function(h){ if(g.indexOf(h.os)>=0) base+=nb(h.ha)||0; });
   return Math.round(base*100)/100;
 }
+// OS amarradas: o conjunto aparece junto e o realizado/área valem para todas
+function grupoDe(o){ return o?[o.os].concat(o.am||[]).sort(function(a,b){ return (+a)-(+b); }):[]; }
+function osRot(o){ return 'OS '+grupoDe(o).join(' + '); }
+function areaG(o){ return o&&o.am&&o.am.length?(o.aG||o.area):(o&&o.area); }
 function osInfo(n){ return E.dados&&(E.dados.os||[]).find(function(x){return x.os===n;})||null; }
 function frotaInfo(f){ return E.dados&&(E.dados.frotas||[]).find(function(x){return x.frota===f;})||null; }
 
@@ -1369,8 +1425,8 @@ function tNovo(editId){
     var n=$('#f-os').value.replace(/\D/g,''); F.os=n; var o=osInfo(n), box=$('#os-info');
     if(!n){ box.innerHTML=''; marcar(); return; }
     if(!o){ box.innerHTML='<div class="aviso">OS '+esc(n)+' não está na lista de OS abertas. Pode enviar — o escritório confere.</div>'; marcar(); return; }
-    var real=realLocal(n), area=o.area;
-    box.innerHTML='<div class="info" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</span><button type="button" class="chip" style="margin:0" onclick="verDocsOS(\''+esc(n)+'\')">📎 Ordem / mapa</button></div>'+
+    var real=realLocal(n), area=areaG(o);
+    box.innerHTML=(o.am&&o.am.length?'<div class="ok" style="margin:6px 0">🔗 <b>'+esc(osRot(o))+'</b> estão amarradas: este apontamento vale para o conjunto.</div>':'')+'<div class="info" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</span><button type="button" class="chip" style="margin:0" onclick="verDocsOS(\''+esc(n)+'\')">📎 Ordem / mapa</button></div>'+
       (area?'<div class="prog"><i style="width:'+Math.min(100,Math.round(real/area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(real)+'</b> de '+fn(area)+' ha · '+(real<area?'faltam <b>'+fn(area-real)+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado até agora: <b>'+fn(real)+' ha</b></div>');
     marcar();
   }
@@ -1450,13 +1506,17 @@ function tFeito(id){
 /* ================= GESTOR (coordenador de campo) ================= */
 function gestor(){ return (E.dados&&E.dados.perfil||E.perfil)==='GESTOR'; }
 var ST_NOME={ABERTA:'aberta',EM_EXECUCAO:'em execução',FINALIZADA_CAMPO:'finalizada em campo',PROCESSADA:'processada',ENVIADA:'enviada',PAGA:'paga'};
-function osAbertas(){ return ((E.dados&&E.dados.os)||[]).filter(function(o){ return o.status==='ABERTA'||o.status==='EM_EXECUCAO'; }); }
-function linhaOS(o){
+function osAbertas(){ var ls=((E.dados&&E.dados.os)||[]).filter(function(o){ return o.status==='ABERTA'||o.status==='EM_EXECUCAO'; }), tem={};
+  ls.forEach(function(o){ tem[o.os]=1; });
+  // do conjunto amarrado mostra só a primeira OS (o card já mostra todas)
+  return ls.filter(function(o){ return !(o.am||[]).some(function(m){ return tem[m] && (+m)<(+o.os); }); }); }
+function linhaOS(o0){
+  var o=Object.assign({},o0,{area:areaG(o0)}), rot=osRot(o0);
   var p=o.area?Math.min(100,Math.round((o.real||0)/o.area*100)):0;
   if(document.getElementById('lst')===null && E.telaAtual==='inicio') return '<div class="card" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer;display:flex;gap:14px;align-items:center;padding:12px 14px;margin-bottom:10px">'+
-    '<div class="anel" style="background:conic-gradient(#B8F15A 0 '+p+'%,#243329 '+p+'% 100%)"><span>'+p+'%</span></div><div style="flex:1;min-width:0"><div class="cond" style="font-size:20px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">OS '+esc(o.os)+' · '+esc(o.fazenda||'?')+'</div>'+
+    '<div class="anel" style="background:conic-gradient(#B8F15A 0 '+p+'%,#243329 '+p+'% 100%)"><span>'+p+'%</span></div><div style="flex:1;min-width:0"><div class="cond" style="font-size:20px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(rot)+' · '+esc(o.fazenda||'?')+'</div>'+
     '<div class="sub">'+(o.area?'faltam <b style="color:var(--txt)">'+fn(Math.max(0,o.area-(o.real||0)))+' ha</b> de '+fn(o.area):fn(o.real)+' ha')+(o.subprocesso?' · '+esc(o.subprocesso):'')+'</div></div><span style="color:var(--sub);font-size:22px">›</span></div>';
-  return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>OS '+esc(o.os)+'</b> · '+esc(o.fazenda||'?')+
+  return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>'+esc(rot)+'</b> · '+esc(o.fazenda||'?')+
     '<small>'+(o.subprocesso||o.atividade?esc(o.subprocesso||o.atividade)+' · ':'')+(o.area?fn(o.real)+' de '+fn(o.area)+' ha':fn(o.real)+' ha')+(o.data?' · '+fd(o.data):'')+'</small>'+
     (o.area?'<div class="prog" style="margin:4px 0 0"><i style="width:'+p+'%"></i></div>':'')+'</div><span class="st '+(o.status==='FINALIZADA_CAMPO'?'env':'conf')+'">'+esc(ST_NOME[o.status]||o.status)+'</span></div>';
 }
@@ -1483,9 +1543,10 @@ function blocoGestor(){
 }
 // consulta de OS do gestor: todas as etapas, com busca
 var FILTROS_OS=[['','Todas'],['ABERTA','Abertas'],['EM_EXECUCAO','Em execução'],['FINALIZADA_CAMPO','Finalizadas'],['PROCESSADA','Processadas'],['ENVIADA','Enviadas'],['PAGA','Pagas']];
-function linhaConsulta(o){
+function linhaConsulta(o0){
+  var o=Object.assign({},o0,{area:areaG(o0)});
   var p=o.area?Math.min(100,Math.round((o.real||0)/o.area*100)):0;
-  return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>OS '+esc(o.os)+'</b> · '+esc(o.fazenda||'?')+
+  return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>OS '+esc(o.os)+'</b>'+(o.am&&o.am.length?' <span style="color:#B8F15A">🔗 '+esc(o.am.join(', '))+'</span>':'')+' · '+esc(o.fazenda||'?')+
     '<small>'+(o.subprocesso||o.atividade?esc(o.subprocesso||o.atividade)+' · ':'')+(o.area?fn(o.real)+' de '+fn(o.area)+' ha ('+p+'%)':fn(o.real)+' ha')+'</small>'+
     '<small>'+(o.porNome?'aberta por '+esc(o.porNome):'')+(o.data?(o.porNome?' em ':'aberta em ')+fd(o.data):'')+'</small></div>'+
     '<span class="st '+(o.status==='ABERTA'||o.status==='EM_EXECUCAO'?'conf':'env')+'">'+esc(ST_NOME[o.status]||o.status)+'</span></div>';
@@ -1497,7 +1558,7 @@ function tListaOS(){
     '<div class="chips" id="cq-st" style="margin-bottom:10px">'+FILTROS_OS.map(function(f){ var n=todas.filter(function(o){ return !f[0]||o.status===f[0]; }).length; return '<div class="chip'+(C.st===f[0]?' on':'')+'" data-st="'+f[0]+'">'+f[1]+' <b>'+n+'</b></div>'; }).join('')+'</div>'+
     '<div class="card" id="lst"></div><button class="btn" onclick="tela(\'inicio\')">Início</button>';
   function f(){ var q=$('#q').value.toUpperCase().trim(); C.q=$('#q').value;
-    var ls=todas.filter(function(o){ return (!C.st||o.status===C.st) && (!q||String(o.os).indexOf(q)===0||String(o.fazenda||'').indexOf(q)>=0||String(o.cod||'')===q); })
+    var ls=todas.filter(function(o){ return (!C.st||o.status===C.st) && (!q||String(o.os).indexOf(q)===0||(o.am||[]).some(function(m){ return m.indexOf(q)===0; })||String(o.fazenda||'').indexOf(q)>=0||String(o.cod||'')===q); })
       .sort(function(a,b){ return (+b.os)-(+a.os); });
     $('#lst').innerHTML=ls.slice(0,150).map(linhaConsulta).join('')+(ls.length>150?'<div class="info">Mostrando 150 de '+ls.length+'. Refine a busca.</div>':'')||'<div class="info">Nenhuma OS encontrada.</div>'; }
   $('#q').addEventListener('input',f);
@@ -1510,7 +1571,7 @@ var G={};
 function dl(id, arr){ return '<datalist id="'+id+'">'+(arr||[]).map(function(a){ return '<option value="'+esc(a)+'">'; }).join('')+'</datalist>'; }
 function tAbrir(editN){
   var o=editN?osInfo(editN):null, L=(E.dados&&E.dados.listas)||{};
-  G={tal:{}, foto:null, edit:!!o};
+  G={tal:{}, foto:null, edit:!!o, am:(o&&o.am||[]).map(function(m){ var x=osInfo(m); return {os:m, area:x&&x.area?String(x.area).replace('.',','):''}; })};
   if(o && o.talhoes) String(o.talhoes).split(/,\s*/).forEach(function(t){ if(t) G.tal[t]=1; });
   var fz=((E.dados&&E.dados.fazendas)||[]).slice().sort(function(a,b){ return (a.n||'~')<(b.n||'~')?-1:(a.n||'~')>(b.n||'~')?1:(+a.c)-(+b.c); });
   function v(x){ return esc(x||''); }
@@ -1519,6 +1580,7 @@ function tAbrir(editN){
       '<label class="btn p" for="g-ler" style="margin-top:10px">📷 Ler a ordem pela foto</label><label class="btn" for="g-ler-gal" style="margin-top:8px">🖼 Escolher foto da galeria</label><input id="g-ler" type="file" accept="image/*" capture="environment" style="display:none"><input id="g-ler-gal" type="file" accept="image/*" style="display:none"><div id="g-ler-msg"></div></div>':'')+
     '<div class="card"><b>Ordem de serviço</b>'+
     '<label class="l">Nº da OS</label><input id="g-os" class="big" inputmode="numeric" placeholder="0000" value="'+v(o&&o.os)+'" '+(o?'disabled':'')+'>'+
+    '<div id="g-am"></div><button type="button" class="btn s" id="g-am-add" style="margin-top:8px">🔗 Amarrar outra OS</button>'+
     '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Abertura</label><input id="g-dt" type="date" value="'+v(o?o.data:hoje())+'"></div>'+
     '<div style="flex:1;min-width:0"><label class="l">Área total (ha)</label><input id="g-ha" class="big" style="font-size:20px;padding:10px" inputmode="decimal" placeholder="0,00" value="'+(o&&o.area?esc(String(o.area).replace('.',',')):'')+'"></div></div>'+
     '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Início previsto</label><input id="g-ini" type="date" value="'+v(o&&o.ini)+'"></div>'+
@@ -1574,7 +1636,7 @@ function tAbrir(editN){
   }
   function preencher(r){
     function set(id,val){ if(val===undefined||val===null||val==='') return; var el=$(id); if(!el) return; el.value=val; el.style.background='#fffbe6'; }
-    set('#g-os',r.os); set('#g-dt',r.abertura); set('#g-ini',r.inicio_prev); set('#g-fim',r.final_prev);
+    set('#g-os',r.os); (r.amarrar||[]).forEach(function(m){ addAm(m); }); renderAm(); set('#g-dt',r.abertura); set('#g-ini',r.inicio_prev); set('#g-fim',r.final_prev);
     set('#g-ha',r.area_total?String(r.area_total).replace('.',','):'');
     set('#g-at',r.atividade); set('#g-fr',r.frente); set('#g-pr',r.processo); set('#g-sp',r.subprocesso); set('#g-cc',r.centro_custo);
     if(r.fazenda_cod){ G.nomeLido=r.fazenda||''; var f=fazInfo(r.fazenda_cod); set('#g-fz', r.fazenda_cod+(f&&f.n?' - '+f.n:(r.fazenda?' - '+r.fazenda:''))); G.mostrou=false; infoFz(true); }
@@ -1589,7 +1651,31 @@ function tAbrir(editN){
       $('#g-ok').disabled=true;
     } else { box.innerHTML=''; $('#g-ok').disabled=false; }
   }
-  $('#g-os').addEventListener('input', osExiste);
+  function renderAm(){
+    var box=$('#g-am'); if(!box) return;
+    box.innerHTML=G.am.length?'<label class="l">OS amarradas <span style="font-weight:400">(mesma aplicação)</span></label>'+G.am.map(function(a,i){ var x=a.os.length>=3?osInfo(a.os):null;
+      return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><input data-amos="'+i+'" inputmode="numeric" placeholder="nº OS" value="'+esc(a.os)+'" style="flex:1.2;min-width:0;font-weight:700">'+
+        '<input data-amha="'+i+'" inputmode="decimal" placeholder="área ha" value="'+esc(a.area||'')+'" style="flex:1;min-width:0">'+
+        '<button type="button" class="btn s" data-amx="'+i+'" style="margin:0;flex:none" title="Desamarrar">✕</button></div>'+
+        (x?'<div class="info" style="margin:-2px 0 6px">já existe · '+esc(x.fazenda||'')+(x.cod?' ('+esc(x.cod)+')':'')+' · '+esc(ST_NOME[x.status]||x.status)+'</div>':''); }).join('')+
+      '<div class="info">O operador digita qualquer uma e o apontamento vale para o conjunto. Se a área da ordem é do conjunto, deixe a área das amarradas em branco.</div>':'';
+    $$('[data-amos]').forEach(function(el){ el.oninput=function(){ G.am[+el.getAttribute('data-amos')].os=el.value.replace(/\D/g,''); }; el.onchange=renderAm; });
+    $$('[data-amha]').forEach(function(el){ el.oninput=function(){ G.am[+el.getAttribute('data-amha')].area=el.value; }; });
+    $$('[data-amx]').forEach(function(el){ el.onclick=function(){ G.am.splice(+el.getAttribute('data-amx'),1); renderAm(); }; });
+  }
+  function addAm(n){ n=String(n||''); if(n && G.am.some(function(a){ return a.os===n; })) return; G.am.push({os:n,area:''}); }
+  // "10269 10270" no campo do nº: a primeira fica, as outras viram amarradas
+  function separarOS(){
+    var el=$('#g-os'); if(!el || el.disabled) return;
+    var ns=el.value.split(/[\/;,\s]+|\be\b/i).map(function(x){ return x.replace(/\D/g,''); }).filter(function(x){ return /^\d{3,7}$/.test(x); });
+    if(ns.length<2) return;
+    el.value=ns[0]; ns.slice(1).forEach(function(m){ if(m!==ns[0]) addAm(m); }); renderAm(); osExiste();
+    var m=$('#g-ler-msg')||$('#g-msg'); var d=document.createElement('div'); d.className='ok'; d.textContent='Separei as OS: a '+ns[0]+' fica como principal e '+ns.slice(1).join(', ')+' ficou amarrada.'; $('#g-am').prepend(d); setTimeout(function(){ d.remove(); },6000);
+  }
+  $('#g-am-add').onclick=function(){ addAm(''); renderAm(); var ls=$$('[data-amos]'); if(ls.length) ls[ls.length-1].focus(); };
+  $('#g-os').addEventListener('input', function(){ if(/\d{3,}\D+\d{3,}/.test(this.value)) return; osExiste(); });
+  $('#g-os').addEventListener('change', separarOS); $('#g-os').addEventListener('blur', separarOS);
+  renderAm();
   $('#g-fz').addEventListener('input', infoFz); $('#g-fz').addEventListener('change', infoFz);
   $('#g-ha').addEventListener('input', avisoLonge);
   G.fotos=[]; var redesG=$('#g-foto-prev')?listaFotos($('#g-foto-prev'),G.fotos):function(){};
@@ -1607,6 +1693,7 @@ function tAbrir(editN){
     }catch(e){ ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.':e.message)+'</div>'; }
   };
   $('#g-ok').onclick=async function(){
+    separarOS();
     var msg=$('#g-msg'), n=$('#g-os').value.replace(/\D/g,''), c=codDigitado(), f=c?fazInfo(c):null, ha=nb($('#g-ha').value);
     if(!/^\d{3,7}$/.test(n)) return msg.innerHTML='<div class="erro">Digite o número da OS.</div>';
     if(!o && osInfo(n) && osInfo(n).area) return msg.innerHTML='<div class="erro">A OS '+esc(n)+' já está aberta ('+esc(osInfo(n).fazenda||'')+').</div>';
@@ -1615,6 +1702,11 @@ function tAbrir(editN){
     if(!ha||ha<=0) return msg.innerHTML='<div class="erro">Informe a área total.</div>';
     var ini=$('#g-ini').value, fim=$('#g-fim').value; if(ini&&fim&&fim<ini) return msg.innerHTML='<div class="erro">O final previsto está antes do início.</div>';
     var tal=Object.keys(G.tal).sort(function(a,b){ return (+a)-(+b); });
+    var am=G.am.filter(function(a){ return a.os; }), vis={}; vis[n]=1;
+    for(var ai=0;ai<am.length;ai++){ var a=am[ai], xo=osInfo(a.os);
+      if(!/^\d{3,7}$/.test(a.os)) return msg.innerHTML='<div class="erro">OS amarrada inválida: '+esc(a.os)+'.</div>';
+      if(vis[a.os]) return msg.innerHTML='<div class="erro">A OS '+esc(a.os)+' está repetida.</div>'; vis[a.os]=1;
+      if(xo && xo.cod && String(xo.cod)!==String(f.c)) return msg.innerHTML='<div class="erro">A OS '+esc(a.os)+' é de outra fazenda ('+esc(xo.fazenda||xo.cod)+'). Só dá para amarrar OS da mesma fazenda.</div>'; }
     var dt=$('#g-dt').value||hoje();
     try{
       ocupado(o?'Salvando…':'Abrindo OS…');
@@ -1622,17 +1714,21 @@ function tAbrir(editN){
       var foto=fotos[0]||null;
       var r=await api('opAbrirOS',Object.assign(auth(),{os_:{os:n,fazenda_cod:f.c,fazenda:nome,area_os:ha,data:dt,inicio_prev:ini,final_prev:fim,talhoes:tal,
         atividade:$('#g-at').value,frente:$('#g-fr').value,processo:$('#g-pr').value,subprocesso:$('#g-sp').value,centro_custo:$('#g-cc').value,
-        obs:$('#g-obs').value,editar:!!o,foto:foto,fotos:fotos.slice(1)}}));
+        obs:$('#g-obs').value,editar:!!o,foto:foto,fotos:fotos.slice(1),amarrar:am.map(function(a){ return {os:a.os,area:nb(a.area)||''}; })}}));
       ocupado('Atualizando…'); await atualizarDados(true); ocupado(false);
-      tela('osg', r.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">'+(o?'OS atualizada.':'OS '+esc(r.os)+' aberta. Os operadores já veem ela no app.')+'</div>';
+      tela('osg', r.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">'+(o?'OS atualizada.':(am.length?'OS '+esc([r.os].concat(am.map(function(a){return a.os;})).join(' + '))+' abertas e amarradas.':'OS '+esc(r.os)+' aberta.')+' Os operadores já veem no app.')+'</div>';
     }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal. Para abrir OS precisa de internet — tente de novo quando pegar sinal.':e.message)+'</div>'; }
   };
   if(o){ G.cod=String(o.cod); infoFz(true); }
 }
 function tOSg(n){
-  var o=osInfo(n); if(!o){ tela('inicio'); return; }
+  var o0=osInfo(n); if(!o0){ tela('inicio'); return; }
+  var o=Object.assign({},o0,{area:areaG(o0)}), am=o0.am||[];
   var meus=(E.dados.meus||[]);
-  var h='<h2>OS '+esc(o.os)+'</h2><div id="osg-msg"></div><div class="card"><div class="info"><b>'+esc(o.fazenda||'')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</div>'+
+  var h='<h2>OS '+esc(o.os)+'</h2><div id="osg-msg"></div>'+
+    (am.length?'<div class="card" style="background:#1A2A1F;border-color:#3C5A45"><b>🔗 Amarrada com '+am.map(function(m){ return '<a href="#" onclick="tela(\'osg\',\''+esc(m)+'\');return false" style="color:#B8F15A">OS '+esc(m)+'</a>'; }).join(', ')+'</b>'+
+      '<div class="info">Mesma aplicação: o apontamento em qualquer uma conta para o conjunto. Realizado e área abaixo são do conjunto'+(o0.area?' (esta OS: '+fn(o0.area)+' ha)':'')+'.</div></div>':'')+
+    '<div class="card"><div class="info"><b>'+esc(o.fazenda||'')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</div>'+
     (o.talhoes?'<div class="info">Talhões: <b>'+esc(o.talhoes)+'</b></div>':'')+
     (o.atividade?'<div class="info">Cód. atividade: <b>'+esc(o.atividade)+'</b></div>':'')+(o.subprocesso?'<div class="info">SubProcesso: <b>'+esc(o.subprocesso)+'</b></div>':'')+(o.frente?'<div class="info">Frente: <b>'+esc(o.frente)+'</b></div>':'')+
     (o.processo?'<div class="info">Processo: <b>'+esc(o.processo)+'</b></div>':'')+(o.ccusto?'<div class="info">C. custo: <b>'+esc(o.ccusto)+'</b></div>':'')+
@@ -1658,7 +1754,7 @@ function tOSg(n){
   };
   var b=$('#osg-fin'); if(b) b.onclick=async function(){
     var falta=o.area?o.area-(o.real||0):0;
-    if(!confirm('Finalizar a OS '+o.os+' em campo?'+(falta>0.01?'\n\nAinda faltam '+fn(falta)+' ha pelo que foi apontado.':''))) return;
+    if(!confirm('Finalizar '+(am.length?'as '+osRot(o0)+' (amarradas)':'a OS '+o.os)+' em campo?'+(falta>0.01?'\n\nAinda faltam '+fn(falta)+' ha pelo que foi apontado.':''))) return;
     try{ ocupado('Finalizando…'); await api('opFinalizarOS',Object.assign(auth(),{os:o.os})); await atualizarDados(true); ocupado(false); tela('inicio'); }
     catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
   };
@@ -1680,27 +1776,27 @@ function rotStatus(l){
   if(l.status==='A_CONFERIR') return '<span class="st pend">a conferir</span>';
   return '<span class="st env">'+(l.status==='CONFIRMADO'?'conferido':esc(String(l.status||'').toLowerCase()))+'</span>';
 }
-function desenharProducao(){
+function desenharProducao(){ var multi=PROD.dados&&PROD.dados.am&&PROD.dados.am.length;
   var box=$('#prod'), r=PROD.dados; if(!box||!r) return;
   if(!r.lancs.length){ box.innerHTML='<div class="info">Nenhum apontamento nesta OS ainda.</div>'; return; }
   box.innerHTML=(r.bloqueada?'<div class="aviso">Mapa já processado: só o escritório corrige.</div>':'')+r.lancs.map(function(l){
     var th=l.fotos[0]?PROD.thumbs[l.fotos[0]]:null, ex=l.status==='DESCARTADO';
     return '<div class="hist" style="cursor:pointer;align-items:center'+(ex?';opacity:.6':'')+'" onclick="tela(\'lancg\',\''+esc(l.id)+'\')">'+
-      (l.fotos[0]?(th?'<img src="'+th+'" alt="print" style="width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;margin-right:10px">':'<div style="width:56px;height:56px;border-radius:8px;background:#e9eee7;flex:none;margin-right:10px"></div>'):'<div style="width:56px;height:56px;border-radius:8px;border:1px dashed #c8d2c5;flex:none;margin-right:10px;font-size:11px;color:#7a877e;display:flex;align-items:center;justify-content:center;text-align:center">sem foto</div>')+
-      '<div class="t" style="flex:1">'+(ex?'<s>':'')+'<b>'+fn(l.ha)+' ha</b> · frota '+esc(l.frota||'?')+(ex?'</s>':'')+'<small>'+esc(l.operador||'')+' · '+fd(l.data)+(l.hora?' '+esc(l.hora):'')+(l.turno?' · turno '+esc(l.turno):'')+'</small></div>'+rotStatus(l)+'</div>';
+      (l.fotos[0]?(th?'<img src="'+th+'" alt="print" style="width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;margin-right:10px">':'<div style="width:56px;height:56px;border-radius:8px;background:#243329;flex:none;margin-right:10px"></div>'):'<div style="width:56px;height:56px;border-radius:8px;border:1px dashed #3C5A45;flex:none;margin-right:10px;font-size:11px;color:#8FA396;display:flex;align-items:center;justify-content:center;text-align:center">sem foto</div>')+
+      '<div class="t" style="flex:1">'+(ex?'<s>':'')+'<b>'+fn(l.ha)+' ha</b> · frota '+esc(l.frota||'?')+(ex?'</s>':'')+'<small>'+(multi?'OS '+esc(l.os)+' · ':'')+esc(l.operador||'')+' · '+fd(l.data)+(l.hora?' '+esc(l.hora):'')+(l.turno?' · turno '+esc(l.turno):'')+'</small></div>'+rotStatus(l)+'</div>';
   }).join('')+'<div class="info" style="margin-top:6px">Total válido: <b>'+fn(r.real)+' ha</b>'+(r.area?' de '+fn(r.area)+' ha':'')+' · toque num apontamento para ver o print, corrigir ou excluir.</div>';
 }
 function tLancG(id){
   var r=PROD.dados, l=r&&r.lancs.find(function(x){ return x.id===id; }); if(!l){ tela('osg',PROD.os); return; }
   var ex=l.status==='DESCARTADO', pode=!ex && !r.bloqueada;
   var fr=((E.dados&&E.dados.frotas)||[]);
-  var h='<h2>Apontamento · OS '+esc(r.os)+'</h2><div id="lg-msg"></div><div class="card">'+
+  var h='<h2>Apontamento · OS '+esc(l.os||r.os)+'</h2><div id="lg-msg"></div><div class="card">'+
     '<div class="info"><b>'+esc(l.operador||'')+'</b> · '+fd(l.data)+(l.hora?' '+esc(l.hora):'')+' · '+rotStatus(l)+'</div>'+
     (l.obs?'<div class="info">'+esc(l.obs)+'</div>':'')+
     (l.fotos.length?'<div id="lg-foto" style="margin-top:10px">'+(PROD.thumbs[l.fotos[0]]?'<img class="foto" src="'+PROD.thumbs[l.fotos[0]]+'" alt="print do monitor">':'<div class="info">Carregando foto…</div>')+'</div>':'<div class="info">Sem foto.</div>')+'</div>';
   if(pode){
     h+='<div class="card"><b>Corrigir</b>'+
-      '<label class="l">OS</label><input id="lg-os" inputmode="numeric" value="'+esc(r.os)+'">'+
+      '<label class="l">OS</label><input id="lg-os" inputmode="numeric" value="'+esc(l.os||r.os)+'">'+
       '<label class="l">Frota</label><div class="chips">'+fr.map(function(f){ return '<div class="chip'+(String(f.frota)===String(l.frota)?' on':'')+'" data-fr="'+esc(f.frota)+'">'+esc(f.frota)+'<small>'+esc(f.modelo||'')+'</small></div>'; }).join('')+'</div>'+
       '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Hectares</label><input id="lg-ha" class="big" style="font-size:22px;padding:10px" inputmode="decimal" value="'+esc(String(l.ha).replace('.',','))+'"></div>'+
       '<div style="flex:1;min-width:0"><label class="l">Data</label><input id="lg-dt" type="date" value="'+esc(l.data||'')+'"></div></div>'+
@@ -1718,12 +1814,12 @@ function tLancG(id){
   if($('#lg-ok')) $('#lg-ok').onclick=async function(){
     var ha=nb($('#lg-ha').value); if(!ha||ha<=0) return msg('Hectares inválidos.');
     var campos={os:$('#lg-os').value.replace(/\D/g,''),frota:sel.fr,ha:ha,data:$('#lg-dt').value,turno:sel.tu};
-    try{ ocupado('Salvando…'); var x=await api('opGestorLanc',Object.assign(auth(),{id:l.id,acao:'editar',campos:campos})); await feito(x.os!==r.os?'Apontamento movido para a OS '+x.os+'.':'Apontamento corrigido. O operador vai ver o aviso.'); }
+    try{ ocupado('Salvando…'); var x=await api('opGestorLanc',Object.assign(auth(),{id:l.id,oper:'editar',campos:campos})); await feito(x.os!==(l.os||r.os)?'Apontamento movido para a OS '+x.os+'.':'Apontamento corrigido. O operador vai ver o aviso.'); }
     catch(e){ ocupado(false); msg(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
   };
   if($('#lg-ex')) $('#lg-ex').onclick=async function(){
     var m=prompt('Motivo da exclusão (o operador vai ver):'); if(m===null) return; if(!m.trim()) return msg('Informe o motivo.');
-    try{ ocupado('Excluindo…'); await api('opGestorLanc',Object.assign(auth(),{id:l.id,acao:'excluir',motivo:m.trim()})); await feito('Apontamento excluído. Não conta mais na OS.'); }
+    try{ ocupado('Excluindo…'); await api('opGestorLanc',Object.assign(auth(),{id:l.id,oper:'excluir',motivo:m.trim()})); await feito('Apontamento excluído. Não conta mais na OS.'); }
     catch(e){ ocupado(false); msg(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
   };
 }
