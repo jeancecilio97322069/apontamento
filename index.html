@@ -1260,7 +1260,8 @@ async function extrato(id){
 }
 
 /* ================= TELAS ================= */
-function tela(nome, arg){ E.telaAtual=nome;
+function ligarGaleria(){ ['f-foto','g-ler','g-foto'].forEach(function(id){ var cam=document.getElementById(id), gal=document.getElementById(id+'-gal'); if(cam && gal) gal.onchange=function(){ if(cam.onchange) cam.onchange.call(this); }; }); }
+function tela(nome, arg){ E.telaAtual=nome; setTimeout(ligarGaleria,0);
   if(!nome) nome = !E.token ? 'login' : 'inicio';
   tela.atual=nome; tela.arg=arg;
   $('#h-nome').innerHTML = 'Apontamento<span style="color:#B8F15A">.</span>';
@@ -1328,7 +1329,7 @@ function tNovo(editId){
   h+='<label class="l">Frota</label><div class="chips" id="frotas">'+(frotas.length?frotas.map(function(f){ return '<div class="chip" data-frota="'+esc(f.frota)+'"><b>'+esc(f.frota)+'</b><small>'+esc(f.modelo||'')+(f.patrimonio?' · '+esc(f.patrimonio):'')+'</small></div>'; }).join(''):'<input id="f-frota-txt" inputmode="numeric" placeholder="número da frota">')+'</div>';
   h+='<label class="l">Hectares aplicados</label><input id="f-ha" class="big" inputmode="decimal" placeholder="0,00" value="'+(ED?esc(String(ED.ha).replace('.',',')):'')+'">';
   h+='<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Data</label><input id="f-data" type="date" value="'+F.data+'"></div><div style="flex:1;min-width:0"><label class="l">Turno</label><div class="seg">'+['A','B','C'].map(function(t){return '<div class="chip" data-turno="'+t+'">'+t+'</div>';}).join('')+'</div></div></div>';
-  if(!ED) h+='<label class="l">Foto da tela do monitor</label><label class="btn" for="f-foto" id="f-foto-btn">📷 Tirar foto</label><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="f-foto-prev"></div>';
+  if(!ED) h+='<label class="l">Foto da tela do monitor</label><div style="display:flex;gap:8px"><label class="btn" for="f-foto" id="f-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="f-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="f-foto-gal" type="file" accept="image/*" style="display:none"><div id="f-foto-prev"></div>';
   else h+='<p class="sub">A foto enviada continua a mesma. Se a foto estiver errada, exclua e faça um apontamento novo.</p>';
   h+='<label class="l">Observação (opcional)</label><input id="f-obs" placeholder="ex.: restante feito pela frota 1008" value="'+(ED?esc(ED.obs||''):'')+'">';
   h+='<div id="f-msg"></div><br><button class="btn p" id="f-env">'+(ED?'Salvar correção':'Salvar e enviar')+'</button><button class="btn" onclick="'+(ED?'tela(\'feito\',\''+ED.uid+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
@@ -1486,7 +1487,7 @@ function tAbrir(editN){
   function v(x){ return esc(x||''); }
   var h='<h2>'+(o?'Editar OS '+esc(o.os):'Abrir OS')+'</h2>'+
     (!o?'<div class="card" style="background:#1A2A1F;border-color:#3C5A45"><b>Tem a ordem impressa da usina?</b><div class="info" style="margin-top:2px">Tire a foto e o app preenche os campos. Depois é só conferir.</div>'+
-      '<label class="btn p" for="g-ler" style="margin-top:10px">📷 Ler a ordem pela foto</label><input id="g-ler" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-ler-msg"></div></div>':'')+
+      '<label class="btn p" for="g-ler" style="margin-top:10px">📷 Ler a ordem pela foto</label><label class="btn" for="g-ler-gal" style="margin-top:8px">🖼 Escolher foto da galeria</label><input id="g-ler" type="file" accept="image/*" capture="environment" style="display:none"><input id="g-ler-gal" type="file" accept="image/*" style="display:none"><div id="g-ler-msg"></div></div>':'')+
     '<div class="card"><b>Ordem de serviço</b>'+
     '<label class="l">Nº da OS</label><input id="g-os" class="big" inputmode="numeric" placeholder="0000" value="'+v(o&&o.os)+'" '+(o?'disabled':'')+'>'+
     '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Abertura</label><input id="g-dt" type="date" value="'+v(o?o.data:hoje())+'"></div>'+
@@ -1505,7 +1506,7 @@ function tAbrir(editN){
     '<label class="l">Centro de custo</label><input id="g-cc" list="dl-cc" value="'+v(o&&o.ccusto)+'" placeholder="ex.: 9002005 - PREPARO REFORMA">'+dl('dl-cc',L.centro_custo)+
     '</div>'+
     '<div class="card"><label class="l" style="margin-top:0">Observação (opcional)</label><input id="g-obs" value="'+v(o&&o.obs)+'">'+
-    (!o?'<label class="l">Foto da ordem (comprovante)</label><label class="btn" for="g-foto" id="g-foto-btn">📷 Tirar foto</label><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-foto-prev"></div>':'')+
+    (!o?'<label class="l">Foto da ordem (comprovante)</label><div style="display:flex;gap:8px"><label class="btn" for="g-foto" id="g-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="g-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="g-foto-gal" type="file" accept="image/*" style="display:none"><div id="g-foto-prev"></div>':'')+
     '<div id="g-msg"></div><br><button class="btn p" id="g-ok">'+(o?'Salvar alterações':'Abrir OS')+'</button><button class="btn" onclick="'+(o?'tela(\'osg\',\''+esc(o.os)+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
   $('#app').innerHTML=h;
   function codDigitado(){ var vv=$('#g-fz').value.trim(), m=/^(\d+)/.exec(vv); if(m) return m[1]; var up=vv.toUpperCase(); var f=fz.find(function(x){ return x.n && x.n===up; }); return f?f.c:''; }
