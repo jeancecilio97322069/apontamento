@@ -512,9 +512,13 @@ function CriarCore(S){
     opDados: function(d){
       var op=opAuth(d), hoje=S.hoje(), ontem=S.ontem(), meu=chaveNome(op.nome);
       var real={}; S.ler('LANC').forEach(function(l){ if(l.origem==='OPERADOR' && l.status!=='DESCARTADO') real[l.os]=(real[l.os]||0)+num(l.ha); });
-      var os=S.ler('OS').filter(function(o){ return o.status!=='PAGA' && o.status!=='ENVIADA'; }).map(function(o){
+      var ehG=op.perfil==='GESTOR', quem={};
+      if(ehG){ S.ler('OPERADORES').forEach(function(x){ quem['gestor:'+telLimpo(x.telefone)]=x.nome; quem['op:'+telLimpo(x.telefone)]=x.nome; });
+        S.ler('USUARIOS').forEach(function(x){ quem[String(x.email).toLowerCase()]=x.nome||x.email; }); }
+      // gestor vê todas as OS (qualquer etapa); operador só as que ainda recebem apontamento
+      var os=S.ler('OS').filter(function(o){ return ehG || (o.status!=='PAGA' && o.status!=='ENVIADA'); }).map(function(o){
         return {os:o.os,fazenda:o.fazenda,cod:o.fazenda_cod,area:num(o.area_os)||null,real:Math.round((real[o.os]||0)*100)/100,status:o.status,
-          atividade:o.atividade,data:o.data_abertura,talhoes:o.talhoes,obs:o.obs,por:o.criado_por,
+          atividade:o.atividade,data:o.data_abertura,talhoes:o.talhoes,obs:o.obs,por:o.criado_por,porNome:ehG?(quem[String(o.criado_por||'').toLowerCase()]||(/^gestor:|^op:/.test(o.criado_por||'')?'':o.criado_por)||''):'',criadoEm:ehG?o.criado_em:'',
           ini:o.inicio_prev,fim:o.final_prev,frente:o.frente,processo:o.processo,subprocesso:o.subprocesso,ccusto:o.centro_custo,grupo:o.grupo,bloco:o.bloco,req:o.requisitante}; });
       var prog=[]; S.ler('LANC').forEach(function(l){
         if(l.origem==='PLANILHA' && (l.data===hoje||l.data===ontem) && chaveNome(l.operador)===meu) prog.push({data:l.data,os:osNumeros(l.os),frota:l.frota,turno:l.turno});
@@ -622,6 +626,15 @@ function CriarCore(S){
     var ex=out.os?acharOS(out.os):null; if(ex && (ex.area_os||ex.atividade)) out.jaExiste=ex.fazenda||true;
     if(out.fazenda_cod && !acharPor('FAZENDAS','codigo',out.fazenda_cod)) out.fazendaFora=true;
     return out;
+  };
+  // gestor: observação na OS (qualquer etapa) — fica com nome e data
+  OP.opObsOS = function(d){
+    var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
+    var t=String(d.texto||'').trim(); if(!t) throw new Error('Escreva a observação.');
+    var agora=S.agora(), carimbo='['+agora.slice(8,10)+'/'+agora.slice(5,7)+' '+agora.slice(11,16)+' '+op.nome+'] ';
+    o.obs=(o.obs?o.obs+'\n':'')+carimbo+t; o.atualizado_por='gestor:'+telLimpo(op.telefone); o.atualizado_em=agora; S.atualizar('OS',o);
+    log({email:'gestor:'+telLimpo(op.telefone),nome:op.nome,papel:'GESTOR'},'GESTOR_OBS',n,t);
+    return {ok:true, obs:o.obs};
   };
   OP.opFinalizarOS = function(d){
     var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
@@ -1250,7 +1263,7 @@ async function extrato(id){
 function tela(nome, arg){ E.telaAtual=nome;
   if(!nome) nome = !E.token ? 'login' : 'inicio';
   tela.atual=nome; tela.arg=arg;
-  $('#h-nome').innerHTML = 'Apontamento <span style="color:#B8F15A">de Aplicação</span>';
+  $('#h-nome').innerHTML = 'Apontamento<span style="color:#B8F15A">.</span>';
   ({login:tLogin, inicio:tInicio, novo:tNovo, feito:tFeito, abrir:tAbrir, osg:tOSg, listaOS:tListaOS, lancg:tLancG}[nome])(arg);
   window.scrollTo(0,0);
 }
@@ -1436,13 +1449,30 @@ function blocoGestor(){
     '<div style="text-align:right;font-size:14px"><div><b style="font-size:20px">'+ab.length+'</b> OS abertas</div>'+(conf?'<div style="color:#FFB547"><b style="font-size:20px">'+conf+'</b> a conferir</div>':'')+'</div></div></div>'+
     '<button class="btn" style="font-family:\'Barlow Condensed\',sans-serif;font-size:21px;font-weight:700;letter-spacing:.03em;padding:16px;margin-bottom:12px" onclick="tela(\'abrir\')">＋ ABRIR OS</button>'+
     '<div class="sub" style="font-weight:700;letter-spacing:.08em;margin:4px 2px 8px">OS EM ANDAMENTO ('+ab.length+')</div>'+(ab.length?ab.slice(0,8).map(linhaOS).join(''):'<div class="card info">Nenhuma OS aberta.</div>')+
-    (ab.length>8?'<button class="btn s" style="margin-bottom:12px" onclick="tela(\'listaOS\')">Ver todas</button>':'');
+    '<button class="btn" style="margin-bottom:12px" onclick="tela(\'listaOS\')">🔍 Consultar OS (todas as etapas)</button>';
+}
+// consulta de OS do gestor: todas as etapas, com busca
+var FILTROS_OS=[['','Todas'],['ABERTA','Abertas'],['EM_EXECUCAO','Em execução'],['FINALIZADA_CAMPO','Finalizadas'],['PROCESSADA','Processadas'],['ENVIADA','Enviadas'],['PAGA','Pagas']];
+function linhaConsulta(o){
+  var p=o.area?Math.min(100,Math.round((o.real||0)/o.area*100)):0;
+  return '<div class="hist" onclick="tela(\'osg\',\''+esc(o.os)+'\')" style="cursor:pointer"><div class="t"><b>OS '+esc(o.os)+'</b> · '+esc(o.fazenda||'?')+
+    '<small>'+(o.subprocesso||o.atividade?esc(o.subprocesso||o.atividade)+' · ':'')+(o.area?fn(o.real)+' de '+fn(o.area)+' ha ('+p+'%)':fn(o.real)+' ha')+'</small>'+
+    '<small>'+(o.porNome?'aberta por '+esc(o.porNome):'')+(o.data?(o.porNome?' em ':'aberta em ')+fd(o.data):'')+'</small></div>'+
+    '<span class="st '+(o.status==='ABERTA'||o.status==='EM_EXECUCAO'?'conf':'env')+'">'+esc(ST_NOME[o.status]||o.status)+'</span></div>';
 }
 function tListaOS(){
-  var ab=osAbertas().sort(function(a,b){ return a.os<b.os?-1:1; });
-  $('#app').innerHTML='<h2>OS em andamento</h2><input id="q" placeholder="buscar OS ou fazenda" style="margin-bottom:10px"><div class="card" id="lst"></div><button class="btn" onclick="tela(\'inicio\')">Início</button>';
-  function f(){ var q=$('#q').value.toUpperCase(); $('#lst').innerHTML=ab.filter(function(o){ return !q||String(o.os).indexOf(q)>=0||String(o.fazenda||'').indexOf(q)>=0; }).map(linhaOS).join('')||'<div class="info">Nada encontrado.</div>'; }
-  $('#q').addEventListener('input',f); f();
+  var C=E.consulta||(E.consulta={q:'',st:''});
+  var todas=((E.dados&&E.dados.os)||[]).slice();
+  $('#app').innerHTML='<h2>Consultar OS</h2><input id="q" placeholder="nº da OS, fazenda ou código" value="'+esc(C.q)+'" style="margin-bottom:10px">'+
+    '<div class="chips" id="cq-st" style="margin-bottom:10px">'+FILTROS_OS.map(function(f){ var n=todas.filter(function(o){ return !f[0]||o.status===f[0]; }).length; return '<div class="chip'+(C.st===f[0]?' on':'')+'" data-st="'+f[0]+'">'+f[1]+' <b>'+n+'</b></div>'; }).join('')+'</div>'+
+    '<div class="card" id="lst"></div><button class="btn" onclick="tela(\'inicio\')">Início</button>';
+  function f(){ var q=$('#q').value.toUpperCase().trim(); C.q=$('#q').value;
+    var ls=todas.filter(function(o){ return (!C.st||o.status===C.st) && (!q||String(o.os).indexOf(q)===0||String(o.fazenda||'').indexOf(q)>=0||String(o.cod||'')===q); })
+      .sort(function(a,b){ return (+b.os)-(+a.os); });
+    $('#lst').innerHTML=ls.slice(0,150).map(linhaConsulta).join('')+(ls.length>150?'<div class="info">Mostrando 150 de '+ls.length+'. Refine a busca.</div>':'')||'<div class="info">Nenhuma OS encontrada.</div>'; }
+  $('#q').addEventListener('input',f);
+  document.querySelectorAll('#cq-st .chip').forEach(function(c){ c.onclick=function(){ C.st=c.getAttribute('data-st'); tListaOS(); }; });
+  f();
 }
 function fazInfo(c){ return ((E.dados&&E.dados.fazendas)||[]).find(function(f){ return String(f.c)===String(c); })||null; }
 function kmEntre(a,b){ var R=6371,dLa=(b.la-a.la)*Math.PI/180,dLo=(b.lo-a.lo)*Math.PI/180,h=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a.la*Math.PI/180)*Math.cos(b.la*Math.PI/180)*Math.sin(dLo/2)*Math.sin(dLo/2); return 2*R*Math.asin(Math.sqrt(h)); }
@@ -1455,7 +1485,7 @@ function tAbrir(editN){
   var fz=((E.dados&&E.dados.fazendas)||[]).slice().sort(function(a,b){ return (a.n||'~')<(b.n||'~')?-1:(a.n||'~')>(b.n||'~')?1:(+a.c)-(+b.c); });
   function v(x){ return esc(x||''); }
   var h='<h2>'+(o?'Editar OS '+esc(o.os):'Abrir OS')+'</h2>'+
-    (!o?'<div class="card" style="background:#eef6ef"><b>Tem a ordem impressa da usina?</b><div class="info" style="margin-top:2px">Tire a foto e o app preenche os campos. Depois é só conferir.</div>'+
+    (!o?'<div class="card" style="background:#1A2A1F;border-color:#3C5A45"><b>Tem a ordem impressa da usina?</b><div class="info" style="margin-top:2px">Tire a foto e o app preenche os campos. Depois é só conferir.</div>'+
       '<label class="btn p" for="g-ler" style="margin-top:10px">📷 Ler a ordem pela foto</label><input id="g-ler" type="file" accept="image/*" capture="environment" style="display:none"><div id="g-ler-msg"></div></div>':'')+
     '<div class="card"><b>Ordem de serviço</b>'+
     '<label class="l">Nº da OS</label><input id="g-os" class="big" inputmode="numeric" placeholder="0000" value="'+v(o&&o.os)+'" '+(o?'disabled':'')+'>'+
@@ -1520,6 +1550,16 @@ function tAbrir(editN){
     if(r.fazenda_cod){ G.nomeLido=r.fazenda||''; var f=fazInfo(r.fazenda_cod); set('#g-fz', r.fazenda_cod+(f&&f.n?' - '+f.n:(r.fazenda?' - '+r.fazenda:''))); G.mostrou=false; infoFz(true); }
     (r.talhoes||[]).forEach(function(t){ var tl=((E.dados.talhoes||{})[G.cod]||[]); if(tl.some(function(x){ return x[0]===String(t); })) G.tal[String(t)]=1; }); renderTal();
   }
+  function osExiste(){
+    if(o) return; var n=$('#g-os').value.replace(/\D/g,''), x=n.length>=3?osInfo(n):null, box=$('#g-osja');
+    if(!box){ box=document.createElement('div'); box.id='g-osja'; $('#g-os').after(box); }
+    if(x && (x.area||x.atividade||x.cod)){
+      box.innerHTML='<div class="aviso"><b>A OS '+esc(n)+' já foi aberta</b>'+(x.porNome?' por <b>'+esc(x.porNome)+'</b>':'')+(x.data?' em '+fd(x.data):'')+'<br>'+esc(x.fazenda||'')+' · '+esc(ST_NOME[x.status]||x.status)+(x.area?' · '+fn(x.real)+' de '+fn(x.area)+' ha':'')+
+        '<br><button class="btn s" style="margin-top:8px" onclick="tela(\'osg\',\''+esc(n)+'\')">Ver a OS / adicionar observação</button></div>';
+      $('#g-ok').disabled=true;
+    } else { box.innerHTML=''; $('#g-ok').disabled=false; }
+  }
+  $('#g-os').addEventListener('input', osExiste);
   $('#g-fz').addEventListener('input', infoFz); $('#g-fz').addEventListener('change', infoFz);
   $('#g-ha').addEventListener('input', avisoLonge);
   function fotoEscolhida(f){ G.fotoFile=f; if($('#g-foto-prev')){ $('#g-foto-prev').innerHTML='<img class="foto" src="'+URL.createObjectURL(f)+'">'; $('#g-foto-btn').textContent='📷 Trocar foto'; } }
@@ -1530,7 +1570,7 @@ function tAbrir(editN){
     if(!(E.dados&&E.dados.ia)){ m.innerHTML='<div class="aviso">A leitura automática não está ligada no portal. A foto fica como comprovante — preencha os campos abaixo.</div>'; return; }
     try{ ocupado('Lendo a ordem…'); var ft=await prepararFoto(f,'Ordem de serviço · '+fd(hoje())+' · '+E.nome);
       var r=await api('opLerOrdem',Object.assign(auth(),{foto:{b64:ft.b64,mime:ft.mime}})); ocupado(false);
-      preencher(r);
+      preencher(r); osExiste();
       m.innerHTML='<div class="ok">Campos preenchidos (em amarelo). <b>Confira tudo</b> antes de abrir a OS.</div>'+
         (r.jaExiste?'<div class="erro">A OS '+esc(r.os)+' já foi aberta.</div>':'')+(r.fazendaFora?'<div class="erro">A fazenda '+esc(r.fazenda_cod)+' não está no cadastro de perímetros.</div>':'');
     }catch(e){ ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.':e.message)+'</div>'; }
@@ -1565,15 +1605,24 @@ function tOSg(n){
     (o.atividade?'<div class="info">Cód. atividade: <b>'+esc(o.atividade)+'</b></div>':'')+(o.subprocesso?'<div class="info">SubProcesso: <b>'+esc(o.subprocesso)+'</b></div>':'')+(o.frente?'<div class="info">Frente: <b>'+esc(o.frente)+'</b></div>':'')+
     (o.processo?'<div class="info">Processo: <b>'+esc(o.processo)+'</b></div>':'')+(o.ccusto?'<div class="info">C. custo: <b>'+esc(o.ccusto)+'</b></div>':'')+
     (o.ini||o.fim?'<div class="info">Previsto: <b>'+fd(o.ini)+' a '+fd(o.fim)+'</b></div>':'')+
-    (o.data?'<div class="info">Aberta em '+fd(o.data)+'</div>':'')+(o.obs?'<div class="info">Obs.: '+esc(o.obs)+'</div>':'')+
+    (o.data||o.porNome?'<div class="info">Aberta'+(o.porNome?' por <b>'+esc(o.porNome)+'</b>':'')+(o.data?' em '+fd(o.data):'')+'</div>':'')+(o.obs?'<div class="info" style="white-space:pre-line">Obs.: '+esc(o.obs)+'</div>':'')+
     '<div class="info">Situação: <b>'+esc(ST_NOME[o.status]||o.status)+'</b></div>'+
     (o.area?'<div class="prog"><i style="width:'+Math.min(100,Math.round((o.real||0)/o.area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(o.real)+'</b> de '+fn(o.area)+' ha · '+((o.real||0)<o.area?'faltam <b>'+fn(o.area-(o.real||0))+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado: <b>'+fn(o.real)+' ha</b></div>')+'</div>';
-  var pode=o.status==='ABERTA'||o.status==='EM_EXECUCAO';
-  if(gestor() && pode) h+='<button class="btn" onclick="tela(\'abrir\',\''+esc(o.os)+'\')">✏️ Editar OS</button><button class="btn" id="osg-fin">✅ Finalizar em campo</button>';
+  var pode=o.status==='ABERTA'||o.status==='EM_EXECUCAO', edita=pode||o.status==='FINALIZADA_CAMPO';
+  if(gestor() && edita) h+='<button class="btn" onclick="tela(\'abrir\',\''+esc(o.os)+'\')">✏️ Editar OS</button>';
+  if(gestor() && pode) h+='<button class="btn" id="osg-fin">✅ Finalizar em campo</button>';
+  if(gestor()) h+='<button class="btn" id="osg-obs">💬 Adicionar observação</button>';
+  if(gestor() && !edita) h+='<div class="info" style="margin:8px 2px">Mapa já processado: os dados da OS só mudam pelo escritório. Observação pode.</div>';
   if(gestor()) h+='<div class="card" style="margin-top:12px"><b>Produção e prints de campo</b><div id="prod"><div class="info">Carregando…</div></div></div>';
-  h+='<button class="btn p" style="margin-top:10px" onclick="tela(\'novo\');setTimeout(function(){ var i=document.getElementById(\'f-os\'); if(i){ i.value=\''+esc(o.os)+'\'; i.dispatchEvent(new Event(\'input\')); } },0)">＋ Apontar nesta OS</button><button class="btn" onclick="tela(\'inicio\')">Início</button>';
+  if(edita) h+='<button class="btn p" style="margin-top:10px" onclick="tela(\'novo\');setTimeout(function(){ var i=document.getElementById(\'f-os\'); if(i){ i.value=\''+esc(o.os)+'\'; i.dispatchEvent(new Event(\'input\')); } },0)">＋ Apontar nesta OS</button>';
+  h+='<button class="btn" onclick="tela(\'inicio\')">Início</button>';
   $('#app').innerHTML=h;
   if(gestor()) carregarProducao(o.os);
+  if($('#osg-obs')) $('#osg-obs').onclick=async function(){
+    var t=prompt('Observação para a OS '+o.os+' (fica com seu nome e a hora):'); if(t===null||!t.trim()) return;
+    try{ ocupado('Salvando…'); await api('opObsOS',Object.assign(auth(),{os:o.os,texto:t.trim()})); await atualizarDados(true); ocupado(false); tela('osg',o.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">Observação salva.</div>'; }
+    catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+  };
   var b=$('#osg-fin'); if(b) b.onclick=async function(){
     var falta=o.area?o.area-(o.real||0):0;
     if(!confirm('Finalizar a OS '+o.os+' em campo?'+(falta>0.01?'\n\nAinda faltam '+fn(falta)+' ha pelo que foi apontado.':''))) return;
