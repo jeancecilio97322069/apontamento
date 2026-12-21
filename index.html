@@ -604,7 +604,7 @@ function CriarCore(S){
     }
     if(!ex) log(u,'GESTOR_ABRIU_OS',n,op.nome+' · '+nome+' · '+area+' ha'+(tal?' · talhões '+tal:''));
     if(fz && fz.nome!==nome){ fz.nome=nome; S.atualizar('FAZENDAS',fz); }
-    if(e.foto && e.foto.b64) salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+dados.data_abertura+'.jpg',mime:e.foto.mime||'image/jpeg',b64:e.foto.b64,hash:e.foto.hash||''},u);
+    [e.foto].concat(e.fotos||[]).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+dados.data_abertura+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||''},u); });
     return {ok:true, os:n, fazenda:nome, real:realizadoOS(n)};
   };
   // lê a foto da "Ordem de Serviço" impressa da usina e devolve os campos para o gestor conferir
@@ -635,6 +635,26 @@ function CriarCore(S){
     o.obs=(o.obs?o.obs+'\n':'')+carimbo+t; o.atualizado_por='gestor:'+telLimpo(op.telefone); o.atualizado_em=agora; S.atualizar('OS',o);
     log({email:'gestor:'+telLimpo(op.telefone),nome:op.nome,papel:'GESTOR'},'GESTOR_OBS',n,t);
     return {ok:true, obs:o.obs};
+  };
+  var TIPOS_DOC=['DOC_OS','MAPA','FECHAMENTO','OUTRO'];
+  OP.opDocsOS = function(d){
+    var op=opAuth(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
+    var ls=S.ler('ARQ').filter(function(a){ return a.os===n && TIPOS_DOC.indexOf(a.tipo)>=0 && a.status!=='DESCARTADO'; });
+    return {os:n, docs:ls.slice(-24).map(function(a){ var img=/^image\//.test(a.mime||''), th=''; if(img){ try{ th=S.thumb(a.file_id)||''; }catch(e){} }
+      return {id:a.id,tipo:a.tipo,nome:a.nome,mime:a.mime,em:a.enviado_em,img:img,thumb:th}; })};
+  };
+  OP.opArquivo = function(d){
+    var op=opAuth(d), a=acharPor('ARQ','id',d.id); if(!a) throw new Error('Arquivo não encontrado.');
+    var ok=TIPOS_DOC.indexOf(a.tipo)>=0 || (op.perfil==='GESTOR' && a.lanc_id);
+    if(!ok) throw new Error('Esse arquivo não está liberado no app.');
+    var x=S.arquivoB64(a.file_id); return {nome:a.nome, mime:x.mime||a.mime, b64:x.b64};
+  };
+  OP.opAnexarOS = function(d){
+    var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
+    var u={email:'gestor:'+telLimpo(op.telefone),nome:op.nome,papel:'GESTOR'}, k=0;
+    (d.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64){ salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+S.hoje()+'_'+op.nome.split(' ')[0]+'_'+(i+1)+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||''},u); k++; } });
+    log(u,'GESTOR_ANEXOU',n,k+' foto(s)');
+    return {ok:true, n:k};
   };
   OP.opFinalizarOS = function(d){
     var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
@@ -716,7 +736,7 @@ function CriarCore(S){
         status:oficial?'CONFIRMADO':'A_CONFERIR',chave:chave,obs:oficial?'':'OS fora da programação — conferir',criado_por:u.email,criado_em:S.agora(),
         conferido_por:oficial?'app':'',conferido_em:oficial?S.agora():''};
       S.inserir('LANC',[reg]);
-      if(e.foto && e.foto.b64){ salvarArq({os:n,tipo:'PRINT',nome:'APONT_'+n+'_'+reg.data+'_'+(reg.hora||'').replace(':','')+'_'+op.nome.split(' ')[0]+'.jpg',mime:e.foto.mime||'image/jpeg',b64:e.foto.b64,hash:e.foto.hash||'',lanc_id:reg.id},u); }
+      [e.foto].concat(e.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'PRINT',nome:'APONT_'+n+'_'+reg.data+'_'+(reg.hora||'').replace(':','')+'_'+op.nome.split(' ')[0]+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||'',lanc_id:reg.id},u); });
       if(oficial) avancar(n,'EM_EXECUCAO',u,'apontamento do operador');
       log(u,'APONTAMENTO',n,op.nome+' frota '+reg.frota+' '+reg.ha+' ha'+(e.foto?' +foto':''));
       var o=acharOS(n);
@@ -1070,6 +1090,7 @@ var Mock = (function(){
     salvarArquivo: function(pid,nome,mime,b64){ var id='f'+(nid++)+Date.now().toString(36); FILES[id]={mime:mime,b64:b64,nome:nome}; return {file_id:id,tamanho:Math.round(b64.length*0.75)}; },
     lixeira: function(id){ delete FILES[id]; },
     thumb: function(id){ var f=FILES[id]; return f && /^image\//.test(f.mime) ? 'data:'+f.mime+';base64,'+f.b64 : ''; }
+    ,arquivoB64: function(id){ var f=FILES[id]; if(!f) throw new Error('arquivo não encontrado'); return {b64:f.b64,mime:f.mime}; }
   };
   carregar();
   if(!T.FROTAS.length) T.FROTAS=FROTAS_INICIAIS.map(function(f){ var c={}; for(var k in f) c[k]=f[k]; return c; });
@@ -1184,7 +1205,7 @@ async function sincronizar(){
     for(var i=0;i<ps.length;i++){
       var h=ps[i], foto=await fotoGet(h.uid);
       try{
-        var r=await api('opEnviar', Object.assign(auth(), {envio:{uid:h.uid,os:h.os,frota:h.frota,ha:h.ha,data:h.data,hora:h.hora,turno:h.turno,obs:h.obs,fazenda:h.fazenda,foto:foto}}));
+        var r=await api('opEnviar', Object.assign(auth(), {envio:{uid:h.uid,os:h.os,frota:h.frota,ha:h.ha,data:h.data,hora:h.hora,turno:h.turno,obs:h.obs,fazenda:h.fazenda,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null,fotos:foto&&foto.extras||[]}}));
         h.status=r.status==='A_CONFERIR'?'conferir':'enviado'; h.enviadoEm=new Date().toISOString(); h.real=r.real; h.area=r.area; if(r.fazenda) h.fazenda=r.fazenda;
         atualizarOSLocal(h.os, r.real, r.area, r.fazenda);
         await fotoDel(h.uid);   // já está no Drive
@@ -1213,6 +1234,12 @@ function realLocal(n){
 function osInfo(n){ return E.dados&&(E.dados.os||[]).find(function(x){return x.os===n;})||null; }
 function frotaInfo(f){ return E.dados&&(E.dados.frotas||[]).find(function(x){return x.frota===f;})||null; }
 
+/* ---------- várias fotos: lista com miniaturas e ✕ ---------- */
+function listaFotos(box, arr, onMuda){
+  function d(){ box.innerHTML=arr.length?'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px">'+arr.map(function(f,i){ return '<div style="position:relative"><img src="'+(f._u||(f._u=URL.createObjectURL(f)))+'" alt="foto '+(i+1)+'" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid #243329"><button type="button" data-rm="'+i+'" aria-label="Remover foto" style="position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:14px;border:0;background:rgba(0,0,0,.7);color:#fff;font-size:16px">✕</button></div>'; }).join('')+'</div><div class="info">'+arr.length+' foto(s)</div>':'';
+    box.querySelectorAll('[data-rm]').forEach(function(b){ b.onclick=function(){ arr.splice(+b.getAttribute('data-rm'),1); d(); if(onMuda) onMuda(); }; }); }
+  d(); return d;
+}
 /* ---------- foto: reduz e carimba OS/data/frota ---------- */
 async function prepararFoto(file, carimbo){
   var img;
@@ -1250,9 +1277,8 @@ async function extrato(id){
   try{
     var foto=await fotoGet(h.uid);
     if(foto && navigator.canShare){
-      var bin=atob(foto.b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
-      var file=new File([u],'OS_'+h.os+'_'+h.data+'.jpg',{type:'image/jpeg'});
-      if(navigator.canShare({files:[file]})){ await navigator.share({files:[file], text:txt}); return; }
+      var files=[foto].concat(foto.extras||[]).map(function(x,k){ var bin=atob(x.b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new File([u],'OS_'+h.os+'_'+h.data+(k?'_'+(k+1):'')+'.jpg',{type:'image/jpeg'}); });
+      if(navigator.canShare({files:files})){ await navigator.share({files:files, text:txt}); return; }
     }
     if(navigator.share){ await navigator.share({text:txt}); return; }
   }catch(e){ if(e && e.name==='AbortError') return; }
@@ -1329,7 +1355,7 @@ function tNovo(editId){
   h+='<label class="l">Frota</label><div class="chips" id="frotas">'+(frotas.length?frotas.map(function(f){ return '<div class="chip" data-frota="'+esc(f.frota)+'"><b>'+esc(f.frota)+'</b><small>'+esc(f.modelo||'')+(f.patrimonio?' · '+esc(f.patrimonio):'')+'</small></div>'; }).join(''):'<input id="f-frota-txt" inputmode="numeric" placeholder="número da frota">')+'</div>';
   h+='<label class="l">Hectares aplicados</label><input id="f-ha" class="big" inputmode="decimal" placeholder="0,00" value="'+(ED?esc(String(ED.ha).replace('.',',')):'')+'">';
   h+='<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Data</label><input id="f-data" type="date" value="'+F.data+'"></div><div style="flex:1;min-width:0"><label class="l">Turno</label><div class="seg">'+['A','B','C'].map(function(t){return '<div class="chip" data-turno="'+t+'">'+t+'</div>';}).join('')+'</div></div></div>';
-  if(!ED) h+='<label class="l">Foto da tela do monitor</label><div style="display:flex;gap:8px"><label class="btn" for="f-foto" id="f-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="f-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="f-foto-gal" type="file" accept="image/*" style="display:none"><div id="f-foto-prev"></div>';
+  if(!ED) h+='<label class="l">Foto da tela do monitor</label><div style="display:flex;gap:8px"><label class="btn" for="f-foto" id="f-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="f-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="f-foto-gal" type="file" accept="image/*" multiple style="display:none"><div id="f-foto-prev"></div>';
   else h+='<p class="sub">A foto enviada continua a mesma. Se a foto estiver errada, exclua e faça um apontamento novo.</p>';
   h+='<label class="l">Observação (opcional)</label><input id="f-obs" placeholder="ex.: restante feito pela frota 1008" value="'+(ED?esc(ED.obs||''):'')+'">';
   h+='<div id="f-msg"></div><br><button class="btn p" id="f-env">'+(ED?'Salvar correção':'Salvar e enviar')+'</button><button class="btn" onclick="'+(ED?'tela(\'feito\',\''+ED.uid+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
@@ -1344,7 +1370,7 @@ function tNovo(editId){
     if(!n){ box.innerHTML=''; marcar(); return; }
     if(!o){ box.innerHTML='<div class="aviso">OS '+esc(n)+' não está na lista de OS abertas. Pode enviar — o escritório confere.</div>'; marcar(); return; }
     var real=realLocal(n), area=o.area;
-    box.innerHTML='<div class="info"><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</div>'+
+    box.innerHTML='<div class="info" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</span><button type="button" class="chip" style="margin:0" onclick="verDocsOS(\''+esc(n)+'\')">📎 Ordem / mapa</button></div>'+
       (area?'<div class="prog"><i style="width:'+Math.min(100,Math.round(real/area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(real)+'</b> de '+fn(area)+' ha · '+(real<area?'faltam <b>'+fn(area-real)+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado até agora: <b>'+fn(real)+' ha</b></div>');
     marcar();
   }
@@ -1352,7 +1378,8 @@ function tNovo(editId){
   document.querySelectorAll('[data-prog]').forEach(function(c){ c.onclick=function(){ var p=prog[+c.getAttribute('data-prog')]; $('#f-os').value=c.getAttribute('data-os'); F.frota=p.frota||F.frota; F.turno=p.turno||F.turno; infoOS(); }; });
   document.querySelectorAll('[data-frota]').forEach(function(c){ c.onclick=function(){ F.frota=c.getAttribute('data-frota'); marcar(); }; });
   document.querySelectorAll('[data-turno]').forEach(function(c){ c.onclick=function(){ F.turno=F.turno===c.getAttribute('data-turno')?'':c.getAttribute('data-turno'); marcar(); }; });
-  if($('#f-foto')) $('#f-foto').onchange=function(){ var f=this.files[0]; if(!f) return; F.fotoFile=f; $('#f-foto-prev').innerHTML='<img class="foto" src="'+URL.createObjectURL(f)+'">'; $('#f-foto-btn').textContent='📷 Trocar foto'; };
+  F.fotos=F.fotos||[]; var redesF=$('#f-foto-prev')?listaFotos($('#f-foto-prev'),F.fotos,function(){ $('#f-foto-btn').textContent=F.fotos.length?'📷 Mais uma':'📷 Tirar foto'; }):null;
+  if($('#f-foto')) $('#f-foto').onchange=function(){ var fs=Array.prototype.slice.call(this.files||[]); if(!fs.length) return; fs.forEach(function(f){ if(F.fotos.length<10) F.fotos.push(f); }); F.fotoFile=F.fotos[0]; redesF(); $('#f-foto-btn').textContent='📷 Mais uma'; this.value=''; };
   $('#f-env').onclick=salvarNovo;
   infoOS(); marcar();
 }
@@ -1362,11 +1389,13 @@ async function salvarNovo(){
   var falta=[]; if(!/^\d{3,7}$/.test(os)) falta.push('a OS'); if(!F.frota) falta.push('a frota'); if(!(ha>0)) falta.push('os hectares');
   if(falta.length){ msg.innerHTML='<div class="erro">Falta informar '+falta.join(', ')+'.</div>'; return; }
   if(F.edit) return salvarCorrecao(os, ha, data, msg);
-  if(!F.fotoFile && !confirm('Enviar sem foto do monitor? A foto comprova a aplicação.')) return;
+  if(!(F.fotos&&F.fotos.length) && !confirm('Enviar sem foto do monitor? A foto comprova a aplicação.')) return;
   var o=osInfo(os), h={uid:uid(), os:os, fazenda:o&&o.fazenda||'', frota:F.frota, ha:ha, data:data, hora:agoraHM(), turno:F.turno, obs:$('#f-obs').value.trim(), status:'pendente', criado:new Date().toISOString()};
   ocupado('Salvando…');
   try{
-    if(F.fotoFile){ var ft=await prepararFoto(F.fotoFile, 'OS '+os+(h.fazenda?' '+h.fazenda:'')+' · frota '+h.frota+' · '+fd(data)+' '+h.hora+' · '+(E.nome||'')); await fotoPut(h.uid,{b64:ft.b64,mime:ft.mime,hash:ft.hash}); h.temFoto=true; }
+    if(F.fotos&&F.fotos.length){ var car='OS '+os+(h.fazenda?' '+h.fazenda:'')+' · frota '+h.frota+' · '+fd(data)+' '+h.hora+' · '+(E.nome||''), pr=[];
+      for(var fi=0;fi<F.fotos.length;fi++){ var ft=await prepararFoto(F.fotos[fi], car+(F.fotos.length>1?' · '+(fi+1)+'/'+F.fotos.length:'')); pr.push({b64:ft.b64,mime:ft.mime,hash:ft.hash}); }
+      var v=pr[0]; v.extras=pr.slice(1); await fotoPut(h.uid,v); h.temFoto=true; h.nFotos=pr.length; }
   }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">Não consegui processar a foto: '+esc(e.message)+'</div>'; return; }
   E.hist=(E.hist||[]).concat([h]).slice(-200); E.ultFrota=F.frota; gravar();
   ocupado(false); tela('feito', h.uid);
@@ -1506,7 +1535,7 @@ function tAbrir(editN){
     '<label class="l">Centro de custo</label><input id="g-cc" list="dl-cc" value="'+v(o&&o.ccusto)+'" placeholder="ex.: 9002005 - PREPARO REFORMA">'+dl('dl-cc',L.centro_custo)+
     '</div>'+
     '<div class="card"><label class="l" style="margin-top:0">Observação (opcional)</label><input id="g-obs" value="'+v(o&&o.obs)+'">'+
-    (!o?'<label class="l">Foto da ordem (comprovante)</label><div style="display:flex;gap:8px"><label class="btn" for="g-foto" id="g-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="g-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="g-foto-gal" type="file" accept="image/*" style="display:none"><div id="g-foto-prev"></div>':'')+
+    (!o?'<label class="l">Foto da ordem (comprovante)</label><div style="display:flex;gap:8px"><label class="btn" for="g-foto" id="g-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="g-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="g-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="g-foto-gal" type="file" accept="image/*" multiple style="display:none"><div id="g-foto-prev"></div>':'')+
     '<div id="g-msg"></div><br><button class="btn p" id="g-ok">'+(o?'Salvar alterações':'Abrir OS')+'</button><button class="btn" onclick="'+(o?'tela(\'osg\',\''+esc(o.os)+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
   $('#app').innerHTML=h;
   function codDigitado(){ var vv=$('#g-fz').value.trim(), m=/^(\d+)/.exec(vv); if(m) return m[1]; var up=vv.toUpperCase(); var f=fz.find(function(x){ return x.n && x.n===up; }); return f?f.c:''; }
@@ -1563,8 +1592,9 @@ function tAbrir(editN){
   $('#g-os').addEventListener('input', osExiste);
   $('#g-fz').addEventListener('input', infoFz); $('#g-fz').addEventListener('change', infoFz);
   $('#g-ha').addEventListener('input', avisoLonge);
-  function fotoEscolhida(f){ G.fotoFile=f; if($('#g-foto-prev')){ $('#g-foto-prev').innerHTML='<img class="foto" src="'+URL.createObjectURL(f)+'">'; $('#g-foto-btn').textContent='📷 Trocar foto'; } }
-  if($('#g-foto')) $('#g-foto').onchange=function(){ if(this.files[0]) fotoEscolhida(this.files[0]); };
+  G.fotos=[]; var redesG=$('#g-foto-prev')?listaFotos($('#g-foto-prev'),G.fotos):function(){};
+  function fotoEscolhida(f){ if(G.fotos.length<10 && G.fotos.indexOf(f)<0) G.fotos.push(f); redesG(); if($('#g-foto-btn')) $('#g-foto-btn').textContent='📷 Mais uma'; }
+  if($('#g-foto')) $('#g-foto').onchange=function(){ Array.prototype.slice.call(this.files||[]).forEach(fotoEscolhida); this.value=''; };
   if($('#g-ler')) $('#g-ler').onchange=async function(){
     var f=this.files[0]; if(!f) return; fotoEscolhida(f);
     var m=$('#g-ler-msg');
@@ -1588,10 +1618,11 @@ function tAbrir(editN){
     var dt=$('#g-dt').value||hoje();
     try{
       ocupado(o?'Salvando…':'Abrindo OS…');
-      var foto=G.fotoFile?await prepararFoto(G.fotoFile,'OS '+n+' · '+nome+' · '+fd(dt)+' · '+E.nome):null;
+      var fotos=[]; for(var gi=0;gi<G.fotos.length;gi++){ var fz=await prepararFoto(G.fotos[gi],'OS '+n+' · '+nome+' · '+fd(dt)+' · '+E.nome+(G.fotos.length>1?' · '+(gi+1)+'/'+G.fotos.length:'')); fotos.push({b64:fz.b64,mime:fz.mime,hash:fz.hash}); }
+      var foto=fotos[0]||null;
       var r=await api('opAbrirOS',Object.assign(auth(),{os_:{os:n,fazenda_cod:f.c,fazenda:nome,area_os:ha,data:dt,inicio_prev:ini,final_prev:fim,talhoes:tal,
         atividade:$('#g-at').value,frente:$('#g-fr').value,processo:$('#g-pr').value,subprocesso:$('#g-sp').value,centro_custo:$('#g-cc').value,
-        obs:$('#g-obs').value,editar:!!o,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null}}));
+        obs:$('#g-obs').value,editar:!!o,foto:foto,fotos:fotos.slice(1)}}));
       ocupado('Atualizando…'); await atualizarDados(true); ocupado(false);
       tela('osg', r.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">'+(o?'OS atualizada.':'OS '+esc(r.os)+' aberta. Os operadores já veem ela no app.')+'</div>';
     }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal. Para abrir OS precisa de internet — tente de novo quando pegar sinal.':e.message)+'</div>'; }
@@ -1612,6 +1643,7 @@ function tOSg(n){
   var pode=o.status==='ABERTA'||o.status==='EM_EXECUCAO', edita=pode||o.status==='FINALIZADA_CAMPO';
   if(gestor() && edita) h+='<button class="btn" onclick="tela(\'abrir\',\''+esc(o.os)+'\')">✏️ Editar OS</button>';
   if(gestor() && pode) h+='<button class="btn" id="osg-fin">✅ Finalizar em campo</button>';
+  h+='<button class="btn" onclick="verDocsOS(\''+esc(o.os)+'\')">📎 Documentos da OS (ordem, mapa)</button>';
   if(gestor()) h+='<button class="btn" id="osg-obs">💬 Adicionar observação</button>';
   if(gestor() && !edita) h+='<div class="info" style="margin:8px 2px">Mapa já processado: os dados da OS só mudam pelo escritório. Observação pode.</div>';
   if(gestor()) h+='<div class="card" style="margin-top:12px"><b>Produção e prints de campo</b><div id="prod"><div class="info">Carregando…</div></div></div>';
@@ -1694,6 +1726,49 @@ function tLancG(id){
     try{ ocupado('Excluindo…'); await api('opGestorLanc',Object.assign(auth(),{id:l.id,acao:'excluir',motivo:m.trim()})); await feito('Apontamento excluído. Não conta mais na OS.'); }
     catch(e){ ocupado(false); msg(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
   };
+}
+
+/* ---------- documentos da OS (comprovante, mapa): ver, baixar, anexar ---------- */
+var DOCS={os:null,ls:[]};
+function fecharDocs(){ var d=$('#docs'); if(d) d.remove(); }
+async function verDocsOS(n){
+  fecharDocs(); DOCS={os:n,ls:null};
+  var d=document.createElement('div'); d.id='docs';
+  d.style.cssText='position:fixed;inset:0;z-index:50;background:#0E1411;overflow:auto;padding:14px 14px 40px';
+  document.body.appendChild(d); desenharDocs();
+  try{ var r=await api('opDocsOS',Object.assign(auth(),{os:n})); if(DOCS.os===n){ DOCS.ls=r.docs; desenharDocs(); } }
+  catch(e){ if($('#docs-l')) $('#docs-l').innerHTML='<div class="aviso">'+esc(e.rede?'Sem sinal: os documentos da OS precisam de internet.':e.message)+'</div>'; }
+}
+var NOME_TIPO_DOC={DOC_OS:'Ordem / comprovante',MAPA:'Mapa',FECHAMENTO:'Fechamento',OUTRO:'Outro'};
+function desenharDocs(){
+  var d=$('#docs'); if(!d) return; var ls=DOCS.ls;
+  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0">Documentos · OS '+esc(DOCS.os)+'</h2><button class="btn s" style="width:auto;margin:0;padding:8px 14px" onclick="fecharDocs()">Fechar</button></div>'+
+    (gestor()?'<div style="display:flex;gap:8px;margin-bottom:12px"><label class="btn" for="dz-cam" style="flex:1;margin:0">📷 Anexar foto</label><label class="btn" for="dz-gal" style="flex:1;margin:0">🖼 Da galeria</label></div>'+
+      '<input id="dz-cam" type="file" accept="image/*" capture="environment" style="display:none"><input id="dz-gal" type="file" accept="image/*" multiple style="display:none">':'')+
+    '<div id="docs-l">'+(ls===null?'<div class="info">Carregando…</div>':!ls.length?'<div class="card info">Nenhum documento nesta OS ainda.'+(gestor()?' Anexe a foto da ordem ou do mapa acima.':'')+'</div>':
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">'+ls.map(function(a,i){
+        return '<button type="button" data-doc="'+i+'" style="background:#16201A;border:1px solid #243329;border-radius:14px;padding:8px;color:var(--txt);text-align:left;font:inherit">'+
+          (a.img&&a.thumb?'<img src="'+a.thumb+'" alt="'+esc(a.nome)+'" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px">':'<div style="width:100%;aspect-ratio:1;border-radius:10px;background:#1E2B22;display:flex;align-items:center;justify-content:center;font-size:40px">'+(a.img?'🖼':'📄')+'</div>')+
+          '<div style="font-size:13px;font-weight:600;margin-top:6px">'+esc(NOME_TIPO_DOC[a.tipo]||a.tipo)+'</div><div style="font-size:11px;color:var(--sub);word-break:break-all">'+esc(a.nome)+'</div></button>'; }).join('')+'</div>')+'</div>';
+  d.querySelectorAll('[data-doc]').forEach(function(b){ b.onclick=function(){ abrirDoc(DOCS.ls[+b.getAttribute('data-doc')]); }; });
+  ['dz-cam','dz-gal'].forEach(function(id){ var i=$('#'+id); if(i) i.onchange=function(){ var fs=Array.prototype.slice.call(this.files||[]); this.value=''; if(fs.length) anexarDocs(fs); }; });
+}
+async function anexarDocs(fs){
+  try{ ocupado('Enviando '+fs.length+' foto(s)…'); var ps=[]; for(var i=0;i<fs.length;i++){ var f=await prepararFoto(fs[i],'OS '+DOCS.os+' · '+fd(hoje())+' · '+E.nome); ps.push({b64:f.b64,mime:f.mime,hash:f.hash}); }
+    await api('opAnexarOS',Object.assign(auth(),{os:DOCS.os,fotos:ps})); ocupado(false); verDocsOS(DOCS.os); }
+  catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+}
+async function abrirDoc(a){
+  try{ ocupado('Baixando…'); var x=await api('opArquivo',Object.assign(auth(),{id:a.id})); ocupado(false);
+    var bin=atob(x.b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+    var file=new File([u],x.nome||a.nome,{type:x.mime||a.mime}), url=URL.createObjectURL(file), d=$('#docs');
+    d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px"><button class="btn s" style="width:auto;margin:0;padding:8px 14px" id="dv-volta">← Voltar</button><span class="sub" style="flex:1;text-align:right;word-break:break-all">'+esc(file.name)+'</span></div>'+
+      (/^image\//.test(file.type)?'<img src="'+url+'" alt="'+esc(file.name)+'" style="width:100%;border-radius:12px;border:1px solid #243329">':'<div class="card info">Arquivo '+esc(file.type||'')+'. Use Baixar ou Abrir.</div><a class="btn" href="'+url+'" target="_blank" rel="noopener">Abrir</a>')+
+      '<div style="display:flex;gap:8px;margin-top:12px"><a class="btn p" style="flex:1;margin:0;text-decoration:none;text-align:center" href="'+url+'" download="'+esc(file.name)+'">⬇ Baixar</a>'+
+      (navigator.canShare&&navigator.canShare({files:[file]})?'<button class="btn" style="flex:1;margin:0" id="dv-sh">Compartilhar</button>':'')+'</div>';
+    $('#dv-volta').onclick=desenharDocs;
+    if($('#dv-sh')) $('#dv-sh').onclick=function(){ navigator.share({files:[file]}).catch(function(){}); };
+  }catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
 }
 
 /* ---------- partida ---------- */
