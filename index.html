@@ -1803,7 +1803,7 @@ function desenharProducao(){ var multi=PROD.dados&&PROD.dados.am&&PROD.dados.am.
   }).join('')+'<div class="info" style="margin-top:6px">Total válido: <b>'+fn(r.real)+' ha</b>'+(r.area?' de '+fn(r.area)+' ha':'')+' · toque num apontamento para ver o print, corrigir ou excluir.</div>';
 }
 // ===== Relatório de hectares (gestor) =====
-var REL={per:'7', de:'', ate:'', dados:null, f:{frota:'',turno:'',op:'',os:''}, ag:'dia', ver:false};
+var REL={per:'7', de:'', ate:'', dados:null, f:{frota:[],turno:[],op:[],os:''}, ag:'dia', ver:false};
 function relDatas(per){
   var d=new Date(); d.setHours(12,0,0,0); var iso=function(x){ return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
   var hj=iso(d), menos=function(n){ var x=new Date(d); x.setDate(x.getDate()-n); return iso(x); };
@@ -1835,7 +1835,7 @@ function tRel(){
 }
 function relFiltradas(){
   var f=REL.f; return (REL.dados?REL.dados.linhas:[]).filter(function(l){
-    return (!f.frota||l.frota===f.frota)&&(!f.turno||(f.turno==='-'?!l.turno:l.turno===f.turno))&&(!f.op||l.op===f.op)&&(!f.os||l.os.indexOf(f.os)===0||l.fz.indexOf(f.os.toUpperCase())>=0);
+    return (!f.frota.length||f.frota.indexOf(l.frota)>=0)&&(!f.turno.length||f.turno.indexOf(l.turno||'-')>=0)&&(!f.op.length||f.op.indexOf(l.op)>=0)&&(!f.os||l.os.indexOf(f.os)===0||l.fz.indexOf(f.os.toUpperCase())>=0);
   });
 }
 function relChave(l,ag){ return ag==='dia'?l.data:ag==='frota'?l.frota:ag==='turno'?(l.turno||'-'):ag==='op'?l.op:l.os; }
@@ -1856,12 +1856,15 @@ function desenharRel(){
   var sel=function(id,val,opts){ return '<select id="'+id+'">'+opts.map(function(o){ return '<option value="'+esc(o[0])+'"'+(o[0]===val?' selected':'')+'>'+esc(o[1])+'</option>'; }).join('')+'</select>'; };
   var ags={dia:'Dia',frota:'Frota',turno:'Turno',op:'Pessoa',os:'OS'};
   var G=relAgrupar(ls,REL.ag), mx=G.reduce(function(a,x){ return Math.max(a,x.ha); },0)||1;
-  var h='<div class="card"><b>Filtros</b>'+
-    '<div style="display:flex;gap:10px"><div style="flex:1;min-width:0"><label class="l">Frota</label>'+sel('rf-fr',f.frota,[['','Todas']].concat(frs.map(function(x){ return [x,x+(pat[x]?' ('+pat[x]+')':'')]; })))+'</div>'+
-    '<div style="flex:1;min-width:0"><label class="l">Turno</label>'+sel('rf-tu',f.turno,[['','Todos'],['A','A'],['B','B'],['C','C'],['-','Sem turno']])+'</div></div>'+
-    '<label class="l">Colaborador</label>'+sel('rf-op',f.op,[['','Todos']].concat(ops.map(function(x){ return [x,x]; })))+
+  var mult=function(campo,itens){ var on=f[campo];
+    return '<div class="chips">'+'<div class="chip'+(on.length?'':' on')+'" data-fc="'+campo+'" data-fv="">Todos</div>'+itens.map(function(it){ return '<div class="chip'+(on.indexOf(it[0])>=0?' on':'')+'" data-fc="'+campo+'" data-fv="'+esc(it[0])+'">'+it[1]+'</div>'; }).join('')+'</div>'; };
+  var tus=uniq(function(l){ return l.turno||'-'; });
+  var h='<div class="card"><b>Filtros</b> <span class="sub">· toque para marcar quantos quiser</span>'+
+    '<label class="l">Frota</label>'+mult('frota',frs.map(function(x){ return [x,'<b>'+esc(x)+'</b>'+(pat[x]?'<small>pat. '+esc(pat[x])+'</small>':'')]; }))+
+    '<label class="l">Turno</label>'+mult('turno',tus.map(function(x){ return [x,x==='-'?'Sem turno':esc(x)]; }))+
+    '<label class="l">Colaborador</label>'+mult('op',ops.map(function(x){ return [x,esc(x)]; }))+
     '<label class="l">OS ou fazenda</label><input id="rf-os" placeholder="ex.: 10341 ou BARRINHA" value="'+esc(f.os)+'">'+
-    ((f.frota||f.turno||f.op||f.os)?'<button class="btn s" id="rf-limpa" style="margin-top:8px">✕ Limpar filtros</button>':'')+'</div>'+
+    ((f.frota.length||f.turno.length||f.op.length||f.os)?'<button class="btn s" id="rf-limpa" style="margin-top:8px">✕ Limpar filtros</button>':'')+'</div>'+
     '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">'+
       '<div><div class="sub" style="font-weight:700;letter-spacing:.08em">HECTARES REALIZADOS</div><div style="font:800 40px \'Barlow Condensed\',sans-serif;color:#B8F15A;line-height:1.1">'+fn(tot)+' <span style="font-size:20px">ha</span></div></div>'+
       '<div style="text-align:right"><div class="sub">'+ls.length+' apontamento'+(ls.length===1?'':'s')+'</div><div class="sub">'+nd+' dia'+(nd===1?'':'s')+(nd?' · média '+fn(tot/nd)+' ha/dia':'')+'</div></div></div>'+
@@ -1874,16 +1877,17 @@ function desenharRel(){
       (REL.ver?'<div style="margin-top:8px">'+ls.slice().reverse().slice(0,300).map(function(l){ return '<div class="hist"><div class="t"><b>'+fn(l.ha)+' ha</b> · OS '+esc(l.os)+' · frota '+esc(l.frota)+'<small>'+esc(l.op)+' · '+fd(l.data)+(l.hora?' '+esc(l.hora):'')+(l.turno?' · turno '+esc(l.turno):'')+(l.fz?' · '+esc(l.fz):'')+'</small></div></div>'; }).join('')+(ls.length>300?'<div class="info">Mostrando os 300 mais recentes. A planilha traz todos.</div>':'')+'</div>':'')+
       '</div>':'');
   box.innerHTML=h;
-  var muda=function(){ REL.f={frota:$('#rf-fr').value,turno:$('#rf-tu').value,op:$('#rf-op').value,os:$('#rf-os').value.trim()}; desenharRel(); };
-  ['#rf-fr','#rf-tu','#rf-op'].forEach(function(id){ $(id).onchange=muda; });
-  $('#rf-os').onchange=muda;
-  if($('#rf-limpa')) $('#rf-limpa').onclick=function(){ REL.f={frota:'',turno:'',op:'',os:''}; desenharRel(); };
+  $$('[data-fc]').forEach(function(c){ c.onclick=function(){ var k=c.getAttribute('data-fc'), v=c.getAttribute('data-fv'), a=REL.f[k];
+    if(!v) REL.f[k]=[]; else { var i=a.indexOf(v); if(i>=0) a.splice(i,1); else a.push(v); }
+    var y=window.scrollY; desenharRel(); window.scrollTo(0,y); }; });
+  $('#rf-os').onchange=function(){ REL.f.os=this.value.trim(); desenharRel(); };
+  if($('#rf-limpa')) $('#rf-limpa').onclick=function(){ REL.f={frota:[],turno:[],op:[],os:''}; desenharRel(); };
   $$('[data-ag]').forEach(function(b){ b.onclick=function(){ REL.ag=b.getAttribute('data-ag'); desenharRel(); }; });
   if($('#rel-ver')) $('#rel-ver').onclick=function(){ REL.ver=!REL.ver; desenharRel(); };
   if($('#rel-csv')) $('#rel-csv').onclick=function(){ relExportar(ls); };
   if($('#rel-wpp')) $('#rel-wpp').onclick=function(){ relResumo(ls,tot); };
 }
-function relFiltroTxt(){ var f=REL.f, p=[]; if(f.frota) p.push('frota '+f.frota); if(f.turno) p.push(f.turno==='-'?'sem turno':'turno '+f.turno); if(f.op) p.push(f.op); if(f.os) p.push(f.os); return p.join(' · '); }
+function relFiltroTxt(){ var f=REL.f, p=[]; if(f.frota.length) p.push('frota '+f.frota.join(', ')); if(f.turno.length) p.push('turno '+f.turno.map(function(t){ return t==='-'?'sem turno':t; }).join(', ')); if(f.op.length) p.push(f.op.join(', ')); if(f.os) p.push(f.os); return p.join(' · '); }
 function relPeriodoTxt(){ var d=REL.dados; return fd(d.de)+(d.ate!==d.de?' a '+fd(d.ate):''); }
 async function relExportar(ls){
   var c=function(v){ v=String(v==null?'':v); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
