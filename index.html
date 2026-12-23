@@ -120,6 +120,7 @@ var ABAS = {
   FROTAS: ['frota','modelo','cliente','patrimonio','ativo'],
   OPERADORES: ['telefone','nome','ativo','ultimo_acesso','criado_por','criado_em','perfil'],
   FAZENDAS: ['codigo','lat','lon','area_ha','talhoes','atualizado_em','nome'],
+  API_CHAVES: ['id','nome','hash','prefixo','ativo','criado_por','criado_em','ultimo_uso','usos'],
   TALHOES: ['codigo','talhao','area_ha']
 };
 var FROTAS_INICIAIS = [
@@ -168,6 +169,10 @@ function CriarCore(S){
     ns.forEach(function(m){ var o=acharOS(m); if(!o) return; var v=ns.filter(function(x){ return x!==m; }).join(', ');
       if(String(o.amarrada||'')!==v){ o.amarrada=v; o.atualizado_por=u.email; o.atualizado_em=S.agora(); S.atualizar('OS',o); } });
   }
+  // Turno C (17h às 3h): apontamento feito de madrugada pertence ao dia em que o turno começou.
+  // O campo data guarda o DIA DE PRODUÇÃO; a hora continua a do relógio.
+  function madrugadaC(turno,hora){ return String(turno||'').toUpperCase()==='C' && /^\d{2}:\d{2}/.test(String(hora||'')) && String(hora)<'06:00'; }
+  function diaAnterior(iso){ var d=new Date(String(iso).slice(0,10)+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()-1); return d.toISOString().slice(0,10); }
   function acharPor(aba,campo,val){ var l=S.ler(aba); for(var i=0;i<l.length;i++) if(String(l[i][campo])===String(val)) return l[i]; return null; }
   function num(v){ var n=parseFloat(String(v).replace(',','.')); return isNaN(n)?0:n; }
 
@@ -221,7 +226,9 @@ function CriarCore(S){
     bootstrap: function(d,u){
       return {usuario:{email:u.email,nome:u.nome||u.email,papel:u.papel||''},status:STATUS,statusNome:STATUS_NOME,ia:!!(S.iaAtiva&&S.iaAtiva()),
         os:S.ler('OS'),lanc:S.ler('LANC'),arq:S.ler('ARQ'),frotas:S.ler('FROTAS'),operadores:S.ler('OPERADORES'),fazendas:S.ler('FAZENDAS'),
-        usuarios:u.papel==='ADMIN'?S.ler('USUARIOS').map(function(x){ return {email:x.email,nome:x.nome,papel:x.papel,ativo:x.ativo}; }):[]};
+        usuarios:u.papel==='ADMIN'?S.ler('USUARIOS').map(function(x){ return {email:x.email,nome:x.nome,papel:x.papel,ativo:x.ativo}; }):[],
+        chavesApi:u.papel==='ADMIN'?S.ler('API_CHAVES').map(function(x){ return {id:x.id,nome:x.nome,prefixo:x.prefixo,ativo:x.ativo,criado_por:x.criado_por,criado_em:x.criado_em,ultimo_uso:x.ultimo_uso,usos:x.usos}; }):[],
+        apiUrl:(typeof OP_URL!=='undefined'?OP_URL:'')};
     },
     salvarFrota: function(d,u){
       var f=String(d.frota||'').trim(); if(!/^\d{2,7}$/.test(f)) throw new Error('Número de frota inválido.');
@@ -238,6 +245,28 @@ function CriarCore(S){
       S.ler('FAZENDAS').forEach(function(f){ var x=normFazenda(f.nome); if(f.nome && x!==f.nome){ f.nome=x; S.atualizar('FAZENDAS',f); n++; } });
       if(n) log(u||{email:'sistema'},'PADRONIZOU_NOMES','',n+' nome(s) de fazenda');
       return {alterados:n};
+    },
+    // uma vez: apontamentos de turno C feitos de madrugada que ficaram com a data do relógio passam para o dia do turno
+    ajustarTurnoC: function(d,u){
+      var n=0; S.ler('LANC').forEach(function(l){
+        if(l.tipo==='LANCAMENTO' && l.origem==='OPERADOR' && madrugadaC(l.turno,l.hora) && l.data && String(l.criado_em||'').slice(0,10)===l.data){ l.data=diaAnterior(l.data); S.atualizar('LANC',l); n++; } });
+      if(n) log(u,'AJUSTE_TURNO_C','',n+' apontamento(s) do turno C de madrugada passaram para o dia em que o turno começou');
+      return {ajustados:n};
+    },
+    // chaves da API de produção (só leitura) para a empresa cliente; a chave aparece uma vez só
+    criarChaveApi: function(d,u){
+      if(u.papel!=='ADMIN') throw new Error('Só administrador pode criar chaves de API.');
+      var nome=String(d.nome||'').trim(); if(!nome) throw new Error('Dê um nome para a chave (ex.: TI da usina).');
+      var chave='pm_'+(S.uuid()+S.uuid()+S.uuid()+S.uuid()).replace(/[^a-z0-9]/gi,'').toLowerCase().slice(-32);
+      var o={id:S.uuid(),nome:nome,hash:S.token('api|'+chave),prefixo:chave.slice(0,7),ativo:'SIM',criado_por:u.email,criado_em:S.agora(),ultimo_uso:'',usos:'0'};
+      S.inserir('API_CHAVES',[o]); log(u,'NOVA_CHAVE_API','',nome+' ('+o.prefixo+'…)');
+      return {id:o.id,nome:nome,chave:chave};
+    },
+    revogarChaveApi: function(d,u){
+      if(u.papel!=='ADMIN') throw new Error('Só administrador pode revogar chaves de API.');
+      var o=acharPor('API_CHAVES','id',String(d.id||'')); if(!o) throw new Error('Chave não encontrada.');
+      o.ativo=d.ativo==='SIM'?'SIM':'NAO'; S.atualizar('API_CHAVES',o); log(u,o.ativo==='SIM'?'REATIVOU_CHAVE_API':'REVOGOU_CHAVE_API','',o.nome+' ('+o.prefixo+'…)');
+      return {ok:true};
     },
     // usuários do portal (login Google); compartilha a pasta do portal com o e-mail
     salvarUsuario: function(d,u){
@@ -582,7 +611,7 @@ function CriarCore(S){
     // produção recente (todos os operadores) para a métrica de hectares por período
     var lim=S.hoje(), dl=new Date(lim+'T12:00:00'); dl.setDate(dl.getDate()-31); var desde=dl.toISOString().slice(0,10);
     r.prod=S.ler('LANC').filter(function(l){ return l.origem==='OPERADOR' && l.status!=='DESCARTADO' && l.tipo==='LANCAMENTO' && l.data>=desde; })
-      .map(function(l){ return {d:l.data,h:l.hora,ha:num(l.ha),os:l.os,c:l.status==='A_CONFERIR'?1:0}; });
+      .map(function(l){ return {d:l.data,h:l.hora,ha:num(l.ha),os:l.os,c:l.status==='A_CONFERIR'?1:0,m:madrugadaC(l.turno,l.hora)?1:0}; });
     // onde cada frota trabalhou por último (para avisar distância ao abrir OS)
     var OSm={}; S.ler('OS').forEach(function(o){ OSm[o.os]=o; });
     var ult={}; S.ler('LANC').forEach(function(l){
@@ -737,13 +766,47 @@ function CriarCore(S){
     if(!re.test(de)||!re.test(ate)) throw new Error('Informe o período.');
     if(de>ate){ var t=de; de=ate; ate=t; }
     if((new Date(ate)-new Date(de))/864e5>186) throw new Error('Período máximo de 6 meses.');
+    return {de:de, ate:ate, linhas:linhasProducao(de,ate)};
+  };
+  function linhasProducao(de,ate){
     var oss={}; S.ler('OS').forEach(function(o){ oss[o.os]=o; });
     var pat={}; S.ler('FROTAS').forEach(function(f){ pat[String(f.frota)]=f.patrimonio||''; });
-    var ls=S.ler('LANC').filter(function(l){ return l.tipo==='LANCAMENTO' && l.origem!=='PLANILHA' && l.status!=='DESCARTADO' && l.data>=de && l.data<=ate; }).map(function(l){
+    return S.ler('LANC').filter(function(l){ return l.tipo==='LANCAMENTO' && l.origem!=='PLANILHA' && l.status!=='DESCARTADO' && l.data>=de && l.data<=ate; }).map(function(l){
       var o=oss[l.os]||{};
       return {data:l.data,hora:l.hora||'',os:l.os,fz:o.fazenda||'',fc:o.fazenda_cod||'',sp:o.subprocesso||o.atividade||'',frota:String(l.frota||''),pat:pat[String(l.frota)]||'',turno:l.turno||'',op:String(l.operador||'').toUpperCase(),ha:num(l.ha)||0,st:l.status};
     }).sort(function(a,b){ return (a.data+a.hora)<(b.data+b.hora)?-1:1; });
-    return {de:de, ate:ate, linhas:ls};
+  }
+  // ===== API de produção (só leitura, por chave) =====
+  var API={};
+  API.producao=function(p){
+    p=p||{}; var chave=String(p.chave||p.key||'').trim();
+    if(!chave) throw new Error('NAO_AUTORIZADO: informe a chave (parâmetro chave).');
+    var h=S.token('api|'+chave), ch=null; S.ler('API_CHAVES').forEach(function(x){ if(x.hash===h) ch=x; });
+    if(!ch||ch.ativo!=='SIM') throw new Error('NAO_AUTORIZADO: chave inválida ou revogada.');
+    var re=/^\d{4}-\d{2}-\d{2}$/, hj=S.hoje(), de=String(p.de||''), ate=String(p.ate||'');
+    var br=function(x){ var m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(x); return m?m[3]+'-'+m[2]+'-'+m[1]:x; }; de=br(de); ate=br(ate);
+    if(!ate) ate=hj; if(!de){ var d0=new Date(ate+'T12:00:00'); d0.setDate(d0.getDate()-6); de=d0.toISOString().slice(0,10); }
+    if(!re.test(de)||!re.test(ate)) throw new Error('Datas no formato AAAA-MM-DD (ou DD/MM/AAAA).');
+    if(de>ate){ var t=de; de=ate; ate=t; }
+    if((new Date(ate)-new Date(de))/864e5>366) throw new Error('Período máximo de 1 ano por consulta.');
+    var lista=function(v){ return String(v||'').split(/[,;]/).map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean); };
+    var fFr=lista(p.frota), fTu=lista(p.turno), fOp=lista(p.operador), fOs=lista(p.os);
+    var ls=linhasProducao(de,ate).filter(function(l){
+      return (!fFr.length||fFr.indexOf(l.frota)>=0)&&(!fTu.length||fTu.indexOf(l.turno||'-')>=0)&&(!fOp.length||fOp.some(function(o){ return l.op.indexOf(o)>=0; }))&&(!fOs.length||fOs.indexOf(String(l.os))>=0);
+    }).map(function(l){ return {data:l.data,hora:l.hora,os:l.os,fazenda:l.fz,fazenda_codigo:l.fc,subprocesso:l.sp,frota:l.frota,patrimonio:l.pat,turno:l.turno,operador:l.op,hectares:Math.round(l.ha*100)/100,situacao:l.st==='A_CONFERIR'?'a conferir':'conferido'}; });
+    try{ ch.ultimo_uso=S.agora(); ch.usos=String((+ch.usos||0)+1); S.atualizar('API_CHAVES',ch); }catch(e){}
+    var tot=Math.round(ls.reduce(function(a,l){ return a+l.hectares; },0)*100)/100;
+    var ag=String(p.agrupar||'').toLowerCase(), campo={dia:'data',data:'data',frota:'frota',turno:'turno',operador:'operador',os:'os',fazenda:'fazenda'}[ag];
+    var out={ok:true,gerado_em:S.agora(),periodo:{de:de,ate:ate},total_hectares:tot,registros:ls.length};
+    if(campo){ var nomeAg=ag==='data'?'dia':ag, g={}; ls.forEach(function(l){ var k=l[campo]||''; var x=g[k]; if(!x){ x=g[k]={}; x[nomeAg]=k; if(campo==='frota') x.patrimonio=l.patrimonio; x.hectares=0; x.registros=0; } x.hectares+=l.hectares; x.registros++; });
+      out.agrupado_por=nomeAg; out.dados=Object.keys(g).sort().map(function(k){ var x=g[k]; x.hectares=Math.round(x.hectares*100)/100; return x; }); }
+    else out.dados=ls;
+    return out;
+  };
+  API.csv=function(out){
+    var ds=out.dados||[]; if(!ds.length) return '\ufeffsem dados\r\n';
+    var cols=Object.keys(ds[0]); var c=function(v){ v=v==null?'':(typeof v==='number'?String(v).replace('.',','):String(v)); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+    return '\ufeff'+[cols.join(';')].concat(ds.map(function(r){ return cols.map(function(k){ return c(r[k]); }).join(';'); })).join('\r\n')+'\r\n';
   };
   OP.opProducaoOS = function(d){
     opGestor(d); var n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
@@ -798,7 +861,8 @@ function CriarCore(S){
       if(ex){ var o0=acharOS(n); return {dup:true, real:realizadoOS(n), area:o0?num(o0.area_os)||null:null, fazenda:o0?o0.fazenda:''}; }
       var existia=acharOS(n), oficial=existia && (existia.area_os||existia.atividade||existia.fazenda_cod);
       garantirOS([n],{fazenda:e.fazenda||'',_origem:'app do operador'},u,'EM_EXECUCAO');
-      var reg={id:S.uuid(),os:n,tipo:'LANCAMENTO',data:e.data||S.hoje(),hora:e.hora||'',operador:op.nome,frota:String(e.frota||''),turno:e.turno||'',
+      var dataP=e.data||S.hoje(); if(!e.dprod && madrugadaC(e.turno,e.hora)) dataP=diaAnterior(dataP); // app antigo mandava a data do relógio
+      var reg={id:S.uuid(),os:n,tipo:'LANCAMENTO',data:dataP,hora:e.hora||'',operador:op.nome,frota:String(e.frota||''),turno:e.turno||'',
         ha:e.ha===undefined||e.ha===null||e.ha===''?'':String(num(e.ha)),origem:'OPERADOR',autor_msg:telLimpo(op.telefone),texto:e.obs||'',
         status:oficial?'CONFIRMADO':'A_CONFERIR',chave:chave,obs:oficial?'':'OS fora da programação — conferir',criado_por:u.email,criado_em:S.agora(),
         conferido_por:oficial?'app':'',conferido_em:oficial?S.agora():''};
@@ -809,7 +873,7 @@ function CriarCore(S){
       var o=acharOS(n);
       return {ok:true, real:realizadoOS(n), area:o?num(o.area_os)||null:null, fazenda:o?o.fazenda:'', status:reg.status};
   };
-  return {A:A, OP:OP};
+  return {A:A, OP:OP, API:API};
 }
 /* ================= FIM CORE ================= */
 
@@ -1176,6 +1240,7 @@ var Mock = (function(){
     op: function(acao,d){
       return new Promise(function(res,rej){ setTimeout(function(){ try{ var fn=core.OP[acao]; if(!fn) throw new Error('Ação desconhecida'); var dd=Object.assign({acao:acao},JSON.parse(JSON.stringify(d||{}))); if(dd.acao!==acao) throw new Error('Ação não permitida.'); res(JSON.parse(JSON.stringify(fn(dd)))); }catch(e){ rej(e); } }, 120); });
     },
+    api: function(p){ return new Promise(function(res){ setTimeout(function(){ var out; try{ out=core.API.producao(JSON.parse(JSON.stringify(p||{}))); if(String(p&&p.formato).toLowerCase()==='csv') out={csv:core.API.csv(out)}; }catch(e){ out={ok:false,erro:String(e.message).replace(/^NAO_AUTORIZADO: /,'')}; } res(out); },30); }); },
     zerar: function(){ T=vazio(); T.FROTAS=FROTAS_INICIAIS.slice(); gravar(); },
     arquivo: function(id){ return FILES[id]; }
   };
@@ -1196,6 +1261,17 @@ function nb(v){ var n=parseFloat(String(v==null?'':v).replace(',','.')); return 
 function fn(v){ var n=nb(v); return n===null?'—':n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function pad(n){ return (n<10?'0':'')+n; }
 function hoje(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function ontem(){ var d=new Date(); d.setDate(d.getDate()-1); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+// turno C vai das 17h às 3h: de madrugada o apontamento conta para o dia em que o turno começou
+function madrugada(){ return new Date().getHours()<6; }
+function ajusteDataC(){
+  var di=$('#f-data'), box=$('#f-datac'); if(!di||!box) return;
+  if(!F.edit){
+    if(F.turno==='C' && madrugada() && di.value===hoje()){ di.value=ontem(); F.autoC=1; }
+    else if(F.turno!=='C' && F.autoC && di.value===ontem()){ di.value=hoje(); F.autoC=0; }
+  }
+  box.innerHTML=(F.turno==='C' && madrugada() && di.value===ontem())?'<div class="info" style="margin-top:6px">🌙 Turno C depois da meia-noite: a produção conta para <b>'+fd(ontem())+'</b>, o dia em que o turno começou.</div>':'';
+}
 function agoraHM(){ var d=new Date(); return pad(d.getHours())+':'+pad(d.getMinutes()); }
 function fd(s){ var m=/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}))?/.exec(s||''); return m?m[3]+'/'+m[2]+'/'+m[1]+(m[4]?' '+m[4]:''):(s||''); }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
@@ -1272,7 +1348,7 @@ async function sincronizar(){
     for(var i=0;i<ps.length;i++){
       var h=ps[i], foto=await fotoGet(h.uid);
       try{
-        var r=await api('opEnviar', Object.assign(auth(), {envio:{uid:h.uid,os:h.os,frota:h.frota,ha:h.ha,data:h.data,hora:h.hora,turno:h.turno,obs:h.obs,fazenda:h.fazenda,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null,fotos:foto&&foto.extras||[]}}));
+        var r=await api('opEnviar', Object.assign(auth(), {envio:{dprod:1,uid:h.uid,os:h.os,frota:h.frota,ha:h.ha,data:h.data,hora:h.hora,turno:h.turno,obs:h.obs,fazenda:h.fazenda,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null,fotos:foto&&foto.extras||[]}}));
         h.status=r.status==='A_CONFERIR'?'conferir':'enviado'; h.enviadoEm=new Date().toISOString(); h.real=r.real; h.area=r.area; if(r.fazenda) h.fazenda=r.fazenda;
         atualizarOSLocal(h.os, r.real, r.area, r.fazenda);
         await fotoDel(h.uid);   // já está no Drive
@@ -1429,6 +1505,7 @@ function tNovo(editId){
   if(!ED) h+='<label class="l">Foto da tela do monitor</label><div style="display:flex;gap:8px"><label class="btn" for="f-foto" id="f-foto-btn" style="flex:1">📷 Tirar foto</label><label class="btn" for="f-foto-gal" style="flex:1;margin-top:0">🖼 Galeria</label></div><input id="f-foto" type="file" accept="image/*" capture="environment" style="display:none"><input id="f-foto-gal" type="file" accept="image/*" multiple style="display:none"><div id="f-foto-prev"></div>';
   else h+='<p class="sub">A foto enviada continua a mesma. Se a foto estiver errada, exclua e faça um apontamento novo.</p>';
   h+='<label class="l">Observação (opcional)</label><input id="f-obs" placeholder="ex.: restante feito pela frota 1008" value="'+(ED?esc(ED.obs||''):'')+'">';
+  h+='<div id="f-datac"></div>';
   h+='<div id="f-msg"></div><br><button class="btn p" id="f-env">'+(ED?'Salvar correção':'Salvar e enviar')+'</button><button class="btn" onclick="'+(ED?'tela(\'feito\',\''+ED.uid+'\')':'tela(\'inicio\')')+'">Cancelar</button></div>';
   $('#app').innerHTML=h;
   function marcar(){
@@ -1448,7 +1525,9 @@ function tNovo(editId){
   $('#f-os').addEventListener('input', infoOS);
   document.querySelectorAll('[data-prog]').forEach(function(c){ c.onclick=function(){ var p=prog[+c.getAttribute('data-prog')]; $('#f-os').value=c.getAttribute('data-os'); F.frota=p.frota||F.frota; F.turno=p.turno||F.turno; infoOS(); }; });
   document.querySelectorAll('[data-frota]').forEach(function(c){ c.onclick=function(){ F.frota=c.getAttribute('data-frota'); marcar(); }; });
-  document.querySelectorAll('[data-turno]').forEach(function(c){ c.onclick=function(){ F.turno=F.turno===c.getAttribute('data-turno')?'':c.getAttribute('data-turno'); marcar(); }; });
+  document.querySelectorAll('[data-turno]').forEach(function(c){ c.onclick=function(){ F.turno=F.turno===c.getAttribute('data-turno')?'':c.getAttribute('data-turno'); marcar(); ajusteDataC(); }; });
+  $('#f-data').addEventListener('change', function(){ F.autoC=0; ajusteDataC(); });
+  setTimeout(ajusteDataC,0);
   F.fotos=F.fotos||[]; var redesF=$('#f-foto-prev')?listaFotos($('#f-foto-prev'),F.fotos,function(){ $('#f-foto-btn').textContent=F.fotos.length?'📷 Mais uma':'📷 Tirar foto'; }):null;
   if($('#f-foto')) $('#f-foto').onchange=function(){ var fs=Array.prototype.slice.call(this.files||[]); if(!fs.length) return; fs.forEach(function(f){ if(F.fotos.length<10) F.fotos.push(f); }); F.fotoFile=F.fotos[0]; redesF(); $('#f-foto-btn').textContent='📷 Mais uma'; this.value=''; };
   $('#f-env').onclick=salvarNovo;
@@ -1541,7 +1620,11 @@ function haPeriodo(per){
   var agora=Date.now(), ini;
   if(per==='24h') ini=agora-24*3600e3; else if(per==='hoje'){ var d=new Date(); d.setHours(0,0,0,0); ini=d.getTime(); }
   else { var d2=new Date(); d2.setHours(0,0,0,0); ini=d2.getTime()-((+per||7)-1)*86400e3; }
-  var tot=0, n=0, os={}; ((E.dados&&E.dados.prod)||[]).forEach(function(l){ var t=new Date(l.d+'T'+(l.h||'12:00')+':00').getTime(); if(t>=ini && t<=agora){ tot+=+l.ha||0; n++; os[l.os]=1; } });
+  // 24h pelo relógio; hoje/7/30 pelo dia de produção (turno C de madrugada conta no dia anterior)
+  var iniD=new Date(ini), iniISO=iniD.getFullYear()+'-'+pad(iniD.getMonth()+1)+'-'+pad(iniD.getDate());
+  var tot=0, n=0, os={}; ((E.dados&&E.dados.prod)||[]).forEach(function(l){
+    var dentro; if(per==='24h'){ var t=new Date(l.d+'T'+(l.h||'12:00')+':00').getTime()+(l.m?86400e3:0); dentro=t>=ini && t<=agora; } else dentro=l.d>=iniISO && l.d<=hoje();
+    if(dentro){ tot+=+l.ha||0; n++; os[l.os]=1; } });
   return {tot:tot,n:n,nos:Object.keys(os).length};
 }
 function blocoGestor(){
