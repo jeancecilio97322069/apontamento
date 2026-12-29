@@ -209,7 +209,7 @@ function CriarCore(S){
   }
   function salvarArq(d,u,extra){
     var pid=pastaDe(d.os);
-    var f=S.salvarArquivo(pid,d.nome,d.mime||'application/octet-stream',d.b64);
+    var f=S.salvarArquivo(pid,d.nome,d.mime||'application/octet-stream',d.b64,d.pre);
     var a={id:S.uuid(),os:String(d.os),tipo:d.tipo,nome:d.nome,file_id:f.file_id,mime:d.mime||'',tamanho:String(f.tamanho||''),
       hash:d.hash||'',lanc_id:d.lanc_id||'',enviado_por:u.email,enviado_em:S.agora(),usina_em:'',usina_por:'',usina_obs:'',reenvios:'0'};
     if(extra) for(var k in extra) a[k]=extra[k];
@@ -651,7 +651,7 @@ function CriarCore(S){
     if(!ex) log(u,'GESTOR_ABRIU_OS',n,op.nome+' · '+nome+' · '+area+' ha'+(tal?' · talhões '+tal:''));
     if(fz && fz.nome!==nome){ fz.nome=nome; S.atualizar('FAZENDAS',fz); }
     if(e.amarrar!==undefined) amarrarOS(n, e.amarrar, dados, u, op);
-    [e.foto].concat(e.fotos||[]).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+dados.data_abertura+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||''},u); });
+    [e.foto].concat(e.fotos||[]).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+dados.data_abertura+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,pre:f.pre,hash:f.hash||''},u); });
     return {ok:true, os:n, fazenda:nome, real:realizadoOS(n)};
   };
   // amarra outras OS da mesma fazenda à OS n (cria as que ainda não existem com os mesmos dados)
@@ -730,7 +730,7 @@ function CriarCore(S){
   OP.opAnexarOS = function(d){
     var op=opGestor(d), n=String(d.os||'').trim(), o=acharOS(n); if(!o) throw new Error('OS '+n+' não encontrada.');
     var u={email:'gestor:'+telLimpo(op.telefone),nome:op.nome,papel:'GESTOR'}, k=0;
-    (d.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64){ salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+S.hoje()+'_'+op.nome.split(' ')[0]+'_'+(i+1)+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||''},u); k++; } });
+    (d.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64){ salvarArq({os:n,tipo:'DOC_OS',nome:'ORDEM_'+n+'_'+S.hoje()+'_'+op.nome.split(' ')[0]+'_'+(i+1)+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,pre:f.pre,hash:f.hash||''},u); k++; } });
     log(u,'GESTOR_ANEXOU',n,k+' foto(s)');
     return {ok:true, n:k};
   };
@@ -853,6 +853,7 @@ function CriarCore(S){
     podeMexer(l.os);
     return {op:op,l:l};
   }
+  OP._auth = function(d){ opAuth(d); return true; };   // só para o servidor checar o acesso antes de subir fotos
   OP.opEnviar = function(d){
       var op=opAuth(d), e=d.envio||{}, u={email:'op:'+telLimpo(op.telefone), nome:op.nome, papel:'OPERADOR'};
       if(!e.uid) throw new Error('Envio sem identificador.');
@@ -867,7 +868,7 @@ function CriarCore(S){
         status:oficial?'CONFIRMADO':'A_CONFERIR',chave:chave,obs:oficial?'':'OS fora da programação — conferir',criado_por:u.email,criado_em:S.agora(),
         conferido_por:oficial?'app':'',conferido_em:oficial?S.agora():''};
       S.inserir('LANC',[reg]);
-      [e.foto].concat(e.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'PRINT',nome:'APONT_'+n+'_'+reg.data+'_'+(reg.hora||'').replace(':','')+'_'+op.nome.split(' ')[0]+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,hash:f.hash||'',lanc_id:reg.id},u); });
+      [e.foto].concat(e.fotos||[]).slice(0,10).forEach(function(f,i){ if(f && f.b64) salvarArq({os:n,tipo:'PRINT',nome:'APONT_'+n+'_'+reg.data+'_'+(reg.hora||'').replace(':','')+'_'+op.nome.split(' ')[0]+(i?'_'+(i+1):'')+'.jpg',mime:f.mime||'image/jpeg',b64:f.b64,pre:f.pre,hash:f.hash||'',lanc_id:reg.id},u); });
       if(oficial) grupoOS(n).forEach(function(m){ avancar(m,'EM_EXECUCAO',u,'apontamento do operador'+(m!==n?' na OS amarrada '+n:'')); });
       log(u,'APONTAMENTO',n,op.nome+' frota '+reg.frota+' '+reg.ha+' ha'+(e.foto?' +foto':''));
       var o=acharOS(n);
@@ -1288,11 +1289,16 @@ async function fotoDel(k){ var db=await idb(); return new Promise(function(res){
 /* ---------- servidor ---------- */
 async function api(acao, d){
   if(DEMO){ var r=await Mock.op(acao, d); setNet(true); return r; }
-  var ctrl=new AbortController(), tm=setTimeout(function(){ ctrl.abort(); }, 40000);
+  // envio com foto e leitura pela IA podem demorar: espera mais antes de desistir
+  var LONGAS={opEnviar:1,opAbrirOS:1,opLerOrdem:1,opAnexarOS:1,opArquivo:1,opRelatorio:1};
+  var ctrl=new AbortController(), estourou=false, tm=setTimeout(function(){ estourou=true; ctrl.abort(); }, LONGAS[acao]?150000:45000);
   var resp;
   try{
     resp=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({acao:acao},d||{})),signal:ctrl.signal,redirect:'follow'});
-  }catch(e){ setNet(false); var x=new Error('SEM_SINAL'); x.rede=true; throw x; }
+  }catch(e){
+    var x=new Error('SEM_SINAL'); x.rede=true;
+    if(estourou && navigator.onLine!==false){ x.lento=true; x.message='LENTO'; } else setNet(false);   // demorou, mas tem internet: não é "sem sinal"
+    throw x; }
   finally{ clearTimeout(tm); }
   setNet(true);
   var j; try{ j=await resp.json(); }catch(e){ throw new Error('Resposta inválida do servidor ('+resp.status+').'); }
@@ -1300,6 +1306,7 @@ async function api(acao, d){
   return j.r;
 }
 function auth(){ return {tel:E.tel, token:E.token}; }
+function msgRede(e, semSinal){ return e&&e.lento?'O servidor demorou para responder (internet fraca ou muita gente enviando ao mesmo tempo). Tente de novo em instantes.':semSinal; }
 function naoAutorizado(e){ return /NAO_AUTORIZADO/.test(e&&e.message||''); }
 function sair(){ if(pendentes().length && !confirm('Há apontamentos esperando sinal. Se sair, eles continuam guardados neste celular. Sair mesmo?')) return; delete E.token; gravar(); tela(); }
 
@@ -1340,6 +1347,12 @@ function podeMexer(h){
 
 /* ---------- fila de envio ---------- */
 function pendentes(){ return (E.hist||[]).filter(function(h){ return h.status==='pendente'; }); }
+async function limparFotosVelhas(){
+  var lim=Date.now()-2*864e5, mudou=false;
+  for(var i=0;i<(E.hist||[]).length;i++){ var h=E.hist[i];
+    if(h.fotoLocal && h.status!=='pendente' && h.enviadoEm && new Date(h.enviadoEm).getTime()<lim){ try{ await fotoDel(h.uid); }catch(e){} h.fotoLocal=false; mudou=true; } }
+  if(mudou) gravar();
+}
 async function sincronizar(){
   if(sincronizando || !E.token) return;
   var ps=pendentes(); if(!ps.length){ return; }
@@ -1351,8 +1364,7 @@ async function sincronizar(){
         var r=await api('opEnviar', Object.assign(auth(), {envio:{dprod:1,uid:h.uid,os:h.os,frota:h.frota,ha:h.ha,data:h.data,hora:h.hora,turno:h.turno,obs:h.obs,fazenda:h.fazenda,foto:foto?{b64:foto.b64,mime:foto.mime,hash:foto.hash}:null,fotos:foto&&foto.extras||[]}}));
         h.status=r.status==='A_CONFERIR'?'conferir':'enviado'; h.enviadoEm=new Date().toISOString(); h.real=r.real; h.area=r.area; if(r.fazenda) h.fazenda=r.fazenda;
         atualizarOSLocal(h.os, r.real, r.area, r.fazenda);
-        await fotoDel(h.uid);   // já está no Drive
-        h.temFoto=!!foto;
+        h.temFoto=!!foto; h.fotoLocal=!!foto;   // a foto já está no Drive; a cópia local fica 2 dias para o extrato
         gravar(); if(tela.atual==='inicio'||tela.atual==='feito') tela(tela.atual, tela.arg);   // atualiza a tela atual, sem trocar de tela
       }catch(e){
         if(e.rede){ break; }               // sem sinal: tenta depois, na ordem
@@ -1361,6 +1373,7 @@ async function sincronizar(){
       }
     }
   } finally { sincronizando=false; renderPendBanner(); }
+  limparFotosVelhas();
   if(online) atualizarDados(true);
 }
 function atualizarOSLocal(n, real, area, faz){
@@ -1408,18 +1421,38 @@ async function prepararFoto(file, carimbo){
 
 /* ---------- extrato para o WhatsApp ---------- */
 function textoExtrato(h){
-  var f=frotaInfo(h.frota), o=osInfo(h.os), area=h.area||(o&&o.area), real=h.status==='pendente'?realLocal(h.os):(h.real!==undefined?h.real:realLocal(h.os));
-  var L=['✅ APLICAÇÃO – OS '+h.os+(h.fazenda?' · '+h.fazenda:''),
+  var f=frotaInfo(h.frota), o=osInfo(h.os), area=o&&o.am&&o.am.length?areaG(o):(h.area||(o&&o.area)), real=h.status==='pendente'?realLocal(h.os):(h.real!==undefined?h.real:realLocal(h.os));
+  var L=['✅ APLICAÇÃO – '+(o&&o.am&&o.am.length?osRot(o):'OS '+h.os)+(h.fazenda?' · '+h.fazenda:''),
     'Frota '+h.frota+(f&&f.patrimonio?' ('+f.patrimonio+')':'')+' · '+(E.nome||'')+(h.turno?' · Turno '+h.turno:''),
     'Data '+fd(h.data)+(h.hora?' '+h.hora:''),
     'Hoje: '+fn(h.ha)+' ha'];
   if(area) L.push('OS: '+fn(real)+' de '+fn(area)+' ha ('+Math.round(real/area*100)+'%)'+(real<area?' · faltam '+fn(area-real)+' ha':' · concluída'));
   if(h.obs) L.push('Obs: '+h.obs);
-  if(h.status==='pendente') L.push('(aguardando sinal para registrar no portal)');
+  if(h.status==='pendente') L.push(navigator.onLine===false?'(sem sinal agora: registra no portal sozinho quando pegar sinal)':'(registrando no portal…)');
   return L.join('\n');
 }
-async function extrato(id){
+// se ainda está enviando e tem internet, espera o envio terminar e pede um toque para compartilhar
+// (o celular só deixa abrir o WhatsApp logo depois de um toque)
+async function extrato(id, direto){
   var h=(E.hist||[]).find(function(x){return x.uid===id;}); if(!h) return;
+  if(!direto && h.status==='pendente' && navigator.onLine!==false && !DEMO){
+    var ov=document.createElement('div'); ov.id='ext-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px';
+    ov.innerHTML='<div class="card" style="max-width:360px;width:100%;text-align:center"><b id="ext-t">Registrando no portal…</b><div class="info" id="ext-s">Só um instante, enviando a foto.</div>'+
+      '<button class="btn p" id="ext-ok" style="display:none">📤 Mandar extrato no WhatsApp</button><button class="btn" id="ext-x">Mandar sem esperar</button></div>';
+    document.body.appendChild(ov);
+    var fim=function(){ if(ov.parentNode) ov.remove(); };
+    $('#ext-x').onclick=function(){ fim(); extrato(id,true); };
+    sincronizar();
+    var t0=Date.now();
+    while(h.status==='pendente' && Date.now()-t0<60000 && ov.parentNode){ await new Promise(function(r){ setTimeout(r,700); }); h=(E.hist||[]).find(function(x){return x.uid===id;})||h; }
+    if(!ov.parentNode) return;
+    $('#ext-t').textContent=h.status==='pendente'?'Ainda não registrou':'Registrado no portal ✅';
+    $('#ext-s').textContent=h.status==='pendente'?'A internet está fraca. O apontamento fica guardado e vai sozinho. Pode mandar o extrato assim mesmo.':'Agora é só mandar.';
+    var b=$('#ext-ok'); b.style.display=''; b.onclick=function(){ fim(); extrato(id,true); };
+    if(h.status!=='pendente') $('#ext-x').textContent='Fechar', $('#ext-x').onclick=fim;
+    return;
+  }
   var txt=textoExtrato(h);
   try{
     var foto=await fotoGet(h.uid);
@@ -1452,7 +1485,7 @@ function tLogin(){
     var tel=t.value.replace(/\D/g,''); if(tel.length<10) return $('#msg').innerHTML='<div class="erro">Digite o DDD e o número.</div>';
     ocupado('Entrando…');
     try{ var r=await api('opLogin',{tel:tel}); E.tel=r.tel; E.token=r.token; E.nome=r.nome; E.perfil=r.perfil; gravar(); ocupado('Baixando OS…'); await atualizarDados(true); ocupado(false); tela('inicio'); }
-    catch(e){ ocupado(false); $('#msg').innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal agora. Para entrar pela primeira vez precisa de internet.':e.message.replace('NAO_AUTORIZADO: ',''))+'</div>'; }
+    catch(e){ ocupado(false); $('#msg').innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal agora. Para entrar pela primeira vez precisa de internet.'):e.message.replace('NAO_AUTORIZADO: ',''))+'</div>'; }
   };
 }
 function fmtTel(v){ var d=String(v||'').replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'').slice(0,11); if(d.length<=2) return d; if(d.length<=6) return '('+d.slice(0,2)+') '+d.slice(2); if(d.length<=10) return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6); return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7); }
@@ -1562,7 +1595,7 @@ async function excluirApont(id){
   if(motivo===null) return;
   ocupado('Excluindo…');
   try{ var r=await api('opExcluir', Object.assign(auth(),{uid:id, motivo:motivo})); h.status='excluido'; h.exclPor='voce'; atualizarOSLocal(h.os, r.real, r.area); gravar(); ocupado(false); tela('feito', id); }
-  catch(e){ ocupado(false); alert(e.rede?'Sem sinal agora. Para excluir um apontamento já enviado, precisa de internet.':e.message); }
+  catch(e){ ocupado(false); alert(e.rede?msgRede(e,'Sem sinal agora. Para excluir um apontamento já enviado, precisa de internet.'):e.message); }
 }
 async function salvarCorrecao(os, ha, data, msg){
   var h=(E.hist||[]).find(function(x){return x.uid===F.edit;}); if(!h) return tela('inicio');
@@ -1571,7 +1604,7 @@ async function salvarCorrecao(os, ha, data, msg){
   if(!pm.local){
     ocupado('Salvando correção…');
     try{ var r=await api('opEditar', Object.assign(auth(),{uid:h.uid, campos:campos})); h.status=r.status==='A_CONFERIR'?'conferir':'enviado'; h.real=r.real; h.area=r.area; if(r.fazenda) h.fazenda=r.fazenda; atualizarOSLocal(os, r.real, r.area, r.fazenda); }
-    catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal agora. Para corrigir um apontamento já enviado, precisa de internet.':e.message)+'</div>'; return; }
+    catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal agora. Para corrigir um apontamento já enviado, precisa de internet.'):e.message)+'</div>'; return; }
     ocupado(false);
   }
   var o=osInfo(os); h.os=os; h.frota=F.frota; h.ha=ha; h.turno=F.turno; h.data=data; h.obs=campos.obs; if(o) h.fazenda=o.fazenda||h.fazenda;
@@ -1798,7 +1831,7 @@ function tAbrir(editN){
       preencher(r); osExiste();
       m.innerHTML='<div class="ok">Campos preenchidos (em amarelo). <b>Confira tudo</b> antes de abrir a OS.</div>'+
         (r.jaExiste?'<div class="erro">A OS '+esc(r.os)+' já foi aberta.</div>':'')+(r.fazendaFora?'<div class="erro">A fazenda '+esc(r.fazenda_cod)+' não está no cadastro de perímetros.</div>':'');
-    }catch(e){ ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.':e.message)+'</div>'; }
+    }catch(e){ ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.'):e.message)+'</div>'; }
   };
   $('#g-ok').onclick=async function(){
     separarOS();
@@ -1825,7 +1858,7 @@ function tAbrir(editN){
         obs:$('#g-obs').value,editar:!!o,foto:foto,fotos:fotos.slice(1),amarrar:am.map(function(a){ return {os:a.os,area:nb(a.area)||''}; })}}));
       ocupado('Atualizando…'); await atualizarDados(true); ocupado(false);
       tela('osg', r.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">'+(o?'OS atualizada.':(am.length?'OS '+esc([r.os].concat(am.map(function(a){return a.os;})).join(' + '))+' abertas e amarradas.':'OS '+esc(r.os)+' aberta.')+' Os operadores já veem no app.')+'</div>';
-    }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal. Para abrir OS precisa de internet — tente de novo quando pegar sinal.':e.message)+'</div>'; }
+    }catch(e){ ocupado(false); msg.innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal. Para abrir OS precisa de internet — tente de novo quando pegar sinal.'):e.message)+'</div>'; }
   };
   if(o){ G.cod=String(o.cod); infoFz(true); }
 }
@@ -1858,13 +1891,13 @@ function tOSg(n){
   if($('#osg-obs')) $('#osg-obs').onclick=async function(){
     var t=prompt('Observação para a OS '+o.os+' (fica com seu nome e a hora):'); if(t===null||!t.trim()) return;
     try{ ocupado('Salvando…'); await api('opObsOS',Object.assign(auth(),{os:o.os,texto:t.trim()})); await atualizarDados(true); ocupado(false); tela('osg',o.os); var b=$('#osg-msg'); if(b) b.innerHTML='<div class="ok">Observação salva.</div>'; }
-    catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+    catch(e){ ocupado(false); alert(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
   };
   var b=$('#osg-fin'); if(b) b.onclick=async function(){
     var falta=o.area?o.area-(o.real||0):0;
     if(!confirm('Finalizar '+(am.length?'as '+osRot(o0)+' (amarradas)':'a OS '+o.os)+' em campo?'+(falta>0.01?'\n\nAinda faltam '+fn(falta)+' ha pelo que foi apontado.':''))) return;
     try{ ocupado('Finalizando…'); await api('opFinalizarOS',Object.assign(auth(),{os:o.os})); await atualizarDados(true); ocupado(false); tela('inicio'); }
-    catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+    catch(e){ ocupado(false); alert(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
   };
 }
 
@@ -1877,7 +1910,7 @@ async function carregarProducao(n){
     desenharProducao();
     var faltam=[]; r.lancs.forEach(function(l){ if(l.fotos[0] && PROD.thumbs[l.fotos[0]]===undefined) faltam.push(l.fotos[0]); });
     for(var i=0;i<faltam.length;i+=10){ var t=await api('opFotos',Object.assign(auth(),{ids:faltam.slice(i,i+10)})); Object.assign(PROD.thumbs,t); if(PROD.os===n) desenharProducao(); }
-  }catch(e){ if($('#prod')) $('#prod').innerHTML='<div class="aviso">'+esc(e.rede?'Sem sinal: a produção da OS precisa de internet.':e.message)+'</div>'; }
+  }catch(e){ if($('#prod')) $('#prod').innerHTML='<div class="aviso">'+esc(e.rede?msgRede(e,'Sem sinal: a produção da OS precisa de internet.'):e.message)+'</div>'; }
 }
 function rotStatus(l){
   if(l.status==='DESCARTADO') return '<span class="st err">excluído</span>';
@@ -1921,7 +1954,7 @@ function tRel(){
     if(REL.per==='per'){ REL.de=$('#rel-de').value; REL.ate=$('#rel-ate').value; }
     var p=relDatas(REL.per);
     try{ ocupado('Gerando…'); REL.dados=await api('opRelatorio',Object.assign(auth(),{de:p[0],ate:p[1]})); ocupado(false); desenharRel(); }
-    catch(e){ ocupado(false); $('#rel-msg').innerHTML='<div class="erro">'+esc(e.rede?'Sem sinal. O relatório precisa de internet.':e.message)+'</div>'; }
+    catch(e){ ocupado(false); $('#rel-msg').innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal. O relatório precisa de internet.'):e.message)+'</div>'; }
   };
   if(REL.dados) desenharRel();
 }
@@ -2031,12 +2064,12 @@ function tLancG(id){
     var ha=nb($('#lg-ha').value); if(!ha||ha<=0) return msg('Hectares inválidos.');
     var campos={os:$('#lg-os').value.replace(/\D/g,''),frota:sel.fr,ha:ha,data:$('#lg-dt').value,turno:sel.tu};
     try{ ocupado('Salvando…'); var x=await api('opGestorLanc',Object.assign(auth(),{id:l.id,oper:'editar',campos:campos})); await feito(x.os!==(l.os||r.os)?'Apontamento movido para a OS '+x.os+'.':'Apontamento corrigido. O operador vai ver o aviso.'); }
-    catch(e){ ocupado(false); msg(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+    catch(e){ ocupado(false); msg(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
   };
   if($('#lg-ex')) $('#lg-ex').onclick=async function(){
     var m=prompt('Motivo da exclusão (o operador vai ver):'); if(m===null) return; if(!m.trim()) return msg('Informe o motivo.');
     try{ ocupado('Excluindo…'); await api('opGestorLanc',Object.assign(auth(),{id:l.id,oper:'excluir',motivo:m.trim()})); await feito('Apontamento excluído. Não conta mais na OS.'); }
-    catch(e){ ocupado(false); msg(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+    catch(e){ ocupado(false); msg(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
   };
 }
 
@@ -2049,7 +2082,7 @@ async function verDocsOS(n){
   d.style.cssText='position:fixed;inset:0;z-index:50;background:#0E1411;overflow:auto;padding:14px 14px 40px';
   document.body.appendChild(d); desenharDocs();
   try{ var r=await api('opDocsOS',Object.assign(auth(),{os:n})); if(DOCS.os===n){ DOCS.ls=r.docs; desenharDocs(); } }
-  catch(e){ if($('#docs-l')) $('#docs-l').innerHTML='<div class="aviso">'+esc(e.rede?'Sem sinal: os documentos da OS precisam de internet.':e.message)+'</div>'; }
+  catch(e){ if($('#docs-l')) $('#docs-l').innerHTML='<div class="aviso">'+esc(e.rede?msgRede(e,'Sem sinal: os documentos da OS precisam de internet.'):e.message)+'</div>'; }
 }
 var NOME_TIPO_DOC={DOC_OS:'Ordem / comprovante',MAPA:'Mapa',FECHAMENTO:'Fechamento',OUTRO:'Outro'};
 function desenharDocs(){
@@ -2068,7 +2101,7 @@ function desenharDocs(){
 async function anexarDocs(fs){
   try{ ocupado('Enviando '+fs.length+' foto(s)…'); var ps=[]; for(var i=0;i<fs.length;i++){ var f=await prepararFoto(fs[i],'OS '+DOCS.os+' · '+fd(hoje())+' · '+E.nome); ps.push({b64:f.b64,mime:f.mime,hash:f.hash}); }
     await api('opAnexarOS',Object.assign(auth(),{os:DOCS.os,fotos:ps})); ocupado(false); verDocsOS(DOCS.os); }
-  catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+  catch(e){ ocupado(false); alert(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
 }
 async function abrirDoc(a){
   try{ ocupado('Baixando…'); var x=await api('opArquivo',Object.assign(auth(),{id:a.id})); ocupado(false);
@@ -2080,7 +2113,7 @@ async function abrirDoc(a){
       (navigator.canShare&&navigator.canShare({files:[file]})?'<button class="btn" style="flex:1;margin:0" id="dv-sh">Compartilhar</button>':'')+'</div>';
     $('#dv-volta').onclick=desenharDocs;
     if($('#dv-sh')) $('#dv-sh').onclick=function(){ navigator.share({files:[file]}).catch(function(){}); };
-  }catch(e){ ocupado(false); alert(e.rede?'Sem sinal. Tente de novo quando pegar internet.':e.message); }
+  }catch(e){ ocupado(false); alert(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
 }
 
 /* ---------- partida ---------- */
