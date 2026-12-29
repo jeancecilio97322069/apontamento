@@ -561,10 +561,12 @@ function CriarCore(S){
       if(ehG){ S.ler('OPERADORES').forEach(function(x){ quem['gestor:'+telLimpo(x.telefone)]=x.nome; quem['op:'+telLimpo(x.telefone)]=x.nome; });
         S.ler('USUARIOS').forEach(function(x){ quem[String(x.email).toLowerCase()]=x.nome||x.email; }); }
       // gestor vê todas as OS (qualquer etapa); operador só as que ainda recebem apontamento
+      var nDoc={}; S.ler('ARQ').forEach(function(a){ if(TIPOS_DOC.indexOf(a.tipo)>=0 && a.status!=='DESCARTADO') nDoc[a.os]=(nDoc[a.os]||0)+1; });
       var os=OSall.filter(function(o){ return ehG || (o.status!=='PAGA' && o.status!=='ENVIADA'); }).map(function(o){
         return {os:o.os,fazenda:o.fazenda,cod:o.fazenda_cod,area:num(o.area_os)||null,real:Math.round((real[o.os]||0)*100)/100,status:o.status,
           atividade:o.atividade,data:o.data_abertura,talhoes:o.talhoes,obs:o.obs,por:o.criado_por,porNome:ehG?(quem[String(o.criado_por||'').toLowerCase()]||(/^gestor:|^op:/.test(o.criado_por||'')?'':o.criado_por)||''):'',porVia:ehG?(/^gestor:/.test(o.criado_por||'')?'pelo app':/^op:/.test(o.criado_por||'')?'pelo app do operador':/@/.test(o.criado_por||'')?'pelo portal':''):'',criadoEm:ehG?o.criado_em:'',
           ini:o.inicio_prev,fim:o.final_prev,frente:o.frente,processo:o.processo,subprocesso:o.subprocesso,ccusto:o.centro_custo,grupo:o.grupo,bloco:o.bloco,req:o.requisitante,
+          nd:(grp[o.os]||[o.os]).reduce(function(t,m){ return t+(nDoc[m]||0); },0)||undefined,
           am:grp[o.os]?grp[o.os].filter(function(m){ return m!==o.os; }):undefined, aG:grp[o.os]?Math.round(areaG[o.os]*100)/100||null:undefined}; });
       var prog=[]; S.ler('LANC').forEach(function(l){
         if(l.origem==='PLANILHA' && (l.data===hoje||l.data===ontem) && chaveNome(l.operador)===meu) prog.push({data:l.data,os:osNumeros(l.os),frota:l.frota,turno:l.turno});
@@ -1312,7 +1314,7 @@ function sair(){ if(pendentes().length && !confirm('Há apontamentos esperando s
 
 async function atualizarDados(silencioso){
   if(!E.token) return;
-  try{ var d=await api('opDados', auth()); E.dados=d; E.nome=d.nome; E.perfil=d.perfil; mesclarMeus(d.meus); gravar(); if(!silencioso || tela.atual==='inicio') tela(tela.atual, tela.arg); }
+  try{ var d=await api('opDados', auth()); E.dados=d; E.nome=d.nome; E.perfil=d.perfil; mesclarMeus(d.meus); gravar(); if(!silencioso || tela.atual==='inicio') tela(tela.atual, tela.arg); setTimeout(baixarDocsOS,1500); }
   catch(e){ if(naoAutorizado(e)){ delete E.token; gravar(); alert(e.message.replace('NAO_AUTORIZADO: ','')); tela(); } }
 }
 
@@ -1551,9 +1553,14 @@ function tNovo(editId){
     if(!n){ box.innerHTML=''; marcar(); return; }
     if(!o){ box.innerHTML='<div class="aviso">OS '+esc(n)+' não está na lista de OS abertas. Pode enviar — o escritório confere.</div>'; marcar(); return; }
     var real=realLocal(n), area=areaG(o);
-    box.innerHTML=(o.am&&o.am.length?'<div class="ok" style="margin:6px 0">🔗 <b>'+esc(osRot(o))+'</b> estão amarradas: este apontamento vale para o conjunto.</div>':'')+'<div class="info" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</span><button type="button" class="chip" style="margin:0" onclick="verDocsOS(\''+esc(n)+'\')">📎 Ordem / mapa</button></div>'+
-      (area?'<div class="prog"><i style="width:'+Math.min(100,Math.round(real/area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(real)+'</b> de '+fn(area)+' ha · '+(real<area?'faltam <b>'+fn(area-real)+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado até agora: <b>'+fn(real)+' ha</b></div>');
+    box.innerHTML=(o.am&&o.am.length?'<div class="ok" style="margin:6px 0">🔗 <b>'+esc(osRot(o))+'</b> estão amarradas: este apontamento vale para o conjunto.</div>':'')+'<div class="info" style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>'+esc(o.fazenda||'fazenda não informada')+'</b>'+(o.cod?' ('+esc(o.cod)+')':'')+'</span>'+(o.nd?'':'<button type="button" class="chip" style="margin:0" onclick="verDocsOS(\''+esc(n)+'\')">📎 Ordem / mapa</button>')+'</div>'+
+      (area?'<div class="prog"><i style="width:'+Math.min(100,Math.round(real/area*100))+'%"></i></div><div class="info">Realizado <b>'+fn(real)+'</b> de '+fn(area)+' ha · '+(real<area?'faltam <b>'+fn(area-real)+' ha</b>':'<b>área concluída</b>')+'</div>':'<div class="info">Realizado até agora: <b>'+fn(real)+' ha</b></div>')+
+      (o.nd?'<button type="button" id="os-docs" onclick="verDocsOS(\''+esc(n)+'\')" style="display:flex;gap:10px;align-items:center;width:100%;margin-top:10px;background:#1A2A1F;border:1px solid #3C5A45;border-radius:14px;padding:10px;color:var(--txt);font:inherit;text-align:left;cursor:pointer">'+
+        '<span id="os-docs-th" style="display:flex;gap:6px;flex:none"><span style="width:52px;height:52px;border-radius:8px;background:#243329;display:flex;align-items:center;justify-content:center;font-size:24px">📄</span></span>'+
+        '<span style="min-width:0"><b>Ordem da OS / mapa</b><br><span class="info" style="margin:0">'+o.nd+' arquivo'+(o.nd>1?'s':'')+' · toque para ver</span></span></button>':'');
     marcar();
+    if(o.nd) fotoGet('docs:'+n).then(function(c){ var th=$('#os-docs-th'); if(!c||!th||F.os!==n) return; var im=(c.docs||[]).filter(function(a){ return a.thumb; }).slice(-3);
+      if(im.length) th.innerHTML=im.map(function(a){ return '<img src="'+a.thumb+'" alt="" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #243329">'; }).join(''); });
   }
   $('#f-os').addEventListener('input', infoOS);
   document.querySelectorAll('[data-prog]').forEach(function(c){ c.onclick=function(){ var p=prog[+c.getAttribute('data-prog')]; $('#f-os').value=c.getAttribute('data-os'); F.frota=p.frota||F.frota; F.turno=p.turno||F.turno; infoOS(); }; });
@@ -2076,13 +2083,39 @@ function tLancG(id){
 /* ---------- documentos da OS (comprovante, mapa): ver, baixar, anexar ---------- */
 var DOCS={os:null,ls:[]};
 function fecharDocs(){ var d=$('#docs'); if(d) d.remove(); }
+// ===== documentos da OS guardados no celular (para ver sem sinal) =====
+// docs:<os> = lista com miniaturas; doc:<id> = arquivo inteiro (só imagens da ordem/mapa)
+var baixandoDocs=false;
+async function baixarDocsOS(){
+  if(baixandoDocs || DEMO===true && !window.TESTE_DOCS || !E.dados || !E.token) return; baixandoDocs=true;
+  try{
+    var abertas=(E.dados.os||[]).filter(function(o){ return (o.status==='ABERTA'||o.status==='EM_EXECUCAO'); }), vistos={}, baix=0;
+    var guard=E.docsGuardados||{}, novo={};
+    for(var i=0;i<abertas.length;i++){ var o=abertas[i], g=grupoDe(o)[0]; if(vistos[g]) continue; vistos[g]=1;
+      if(!o.nd){ continue; }
+      var c=await fotoGet('docs:'+o.os);
+      if(!c || (c.docs||[]).length!==o.nd){ try{ var r=await api('opDocsOS',Object.assign(auth(),{os:o.os})); c={t:Date.now(),docs:r.docs}; await fotoPut('docs:'+o.os,c); }catch(e){ if(e.rede) break; continue; } }
+      novo[o.os]=(c.docs||[]).map(function(a){ return a.id; });
+      grupoDe(o).forEach(function(m){ if(m!==o.os){ fotoPut('docs:'+m,c); novo[m]=novo[o.os]; } });
+      var imgs=(c.docs||[]).filter(function(a){ return a.img && (a.tipo==='DOC_OS'||a.tipo==='MAPA'); }).slice(-4);
+      for(var j=0;j<imgs.length && baix<12;j++){ if(await fotoGet('doc:'+imgs[j].id)) continue;
+        try{ var x=await api('opArquivo',Object.assign(auth(),{id:imgs[j].id})); await fotoPut('doc:'+imgs[j].id,{b64:x.b64,mime:x.mime,nome:x.nome}); baix++; }catch(e){ if(e.rede) break; } }
+    }
+    // OS que fecharam: apaga a cópia do celular
+    for(var k in guard){ if(!novo[k]){ await fotoDel('docs:'+k); (guard[k]||[]).forEach(function(id){ if(!Object.keys(novo).some(function(n){ return novo[n].indexOf(id)>=0; })) fotoDel('doc:'+id); }); } }
+    E.docsGuardados=novo; gravar();
+  } finally { baixandoDocs=false; }
+}
 async function verDocsOS(n){
   fecharDocs(); DOCS={os:n,ls:null};
   var d=document.createElement('div'); d.id='docs';
   d.style.cssText='position:fixed;inset:0;z-index:50;background:#0E1411;overflow:auto;padding:14px 14px 40px';
-  document.body.appendChild(d); desenharDocs();
-  try{ var r=await api('opDocsOS',Object.assign(auth(),{os:n})); if(DOCS.os===n){ DOCS.ls=r.docs; desenharDocs(); } }
-  catch(e){ if($('#docs-l')) $('#docs-l').innerHTML='<div class="aviso">'+esc(e.rede?msgRede(e,'Sem sinal: os documentos da OS precisam de internet.'):e.message)+'</div>'; }
+  document.body.appendChild(d);
+  var c=await fotoGet('docs:'+n); if(c && DOCS.os===n){ DOCS.ls=c.docs; DOCS.salvo=true; }
+  desenharDocs();
+  try{ var r=await api('opDocsOS',Object.assign(auth(),{os:n})); if(DOCS.os===n){ DOCS.ls=r.docs; DOCS.salvo=false; desenharDocs(); fotoPut('docs:'+n,{t:Date.now(),docs:r.docs}); } }
+  catch(e){ if(DOCS.ls && DOCS.os===n){ var av=document.createElement('div'); av.className='info'; av.style.marginBottom='8px'; av.textContent='Sem sinal: mostrando a cópia guardada no celular.'; var l=$('#docs-l'); if(l) l.prepend(av); }
+    else if($('#docs-l')) $('#docs-l').innerHTML='<div class="aviso">'+esc(e.rede?msgRede(e,'Sem sinal: os documentos desta OS ainda não foram guardados no celular. Abra com internet uma vez.'):e.message)+'</div>'; }
 }
 var NOME_TIPO_DOC={DOC_OS:'Ordem / comprovante',MAPA:'Mapa',FECHAMENTO:'Fechamento',OUTRO:'Outro'};
 function desenharDocs(){
@@ -2104,7 +2137,8 @@ async function anexarDocs(fs){
   catch(e){ ocupado(false); alert(e.rede?msgRede(e,'Sem sinal. Tente de novo quando pegar internet.'):e.message); }
 }
 async function abrirDoc(a){
-  try{ ocupado('Baixando…'); var x=await api('opArquivo',Object.assign(auth(),{id:a.id})); ocupado(false);
+  try{ var x=await fotoGet('doc:'+a.id);
+    if(!x){ ocupado('Baixando…'); x=await api('opArquivo',Object.assign(auth(),{id:a.id})); ocupado(false); if(a.img) fotoPut('doc:'+a.id,{b64:x.b64,mime:x.mime,nome:x.nome}); }
     var bin=atob(x.b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
     var file=new File([u],x.nome||a.nome,{type:x.mime||a.mime}), url=URL.createObjectURL(file), d=$('#docs');
     d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px"><button class="btn s" style="width:auto;margin:0;padding:8px 14px" id="dv-volta">← Voltar</button><span class="sub" style="flex:1;text-align:right;word-break:break-all">'+esc(file.name)+'</span></div>'+
