@@ -691,12 +691,13 @@ function CriarCore(S){
     opGestor(d);
     if(!(S.iaAtiva&&S.iaAtiva()) || !S.ia) throw new Error('A leitura automática não está ativa no portal (chave da IA). Preencha os campos à mão.');
     if(!d.foto || !d.foto.b64) throw new Error('Foto não recebida.');
-    var prompt=['Você lê a foto de uma "Ordem de Serviço" impressa de usina de cana (Brasil). Devolva SÓ um JSON com estas chaves (string vazia se não houver):',
-      '{"os":"número da ordem de serviço (se a folha tiver mais de uma OS, todos os números separados por espaço)","abertura":"AAAA-MM-DD","inicio_prev":"AAAA-MM-DD","final_prev":"AAAA-MM-DD","area_total":"número com ponto decimal",',
-      '"fazenda_cod":"código numérico da fazenda (coluna Fazenda)","fazenda":"nome da fazenda",',
-      '"atividade_cod":"só o código numérico da primeira Atividade Agrícola (ex.: 1035)","frente":"código - descrição (campo Frente)","processo":"código - descrição (campo Processo)","subprocesso":"código - descrição (campo SubProcesso)","centro_custo":"código - descrição (campo C. Custo)"}',
-      'Abertura é o campo "Abertura" (não a data do cabeçalho). Início/Final previsto são "Inicio Prev." e "Final Prev.". Área total é o campo "Área Total".',
-      'Datas no papel estão em DD/MM/AAAA. Números com vírgula decimal (171,73) viram 171.73. Não invente nada que não esteja legível.'].join('\n');
+    // a ordem da usina é sempre o mesmo formulário: pede só os campos usados (resposta curta = mais rápida)
+    var prompt=['Foto de uma "Ordem de serviço" impressa (formulário padrão de usina de cana). Leia SÓ estes campos do cabeçalho e devolva SÓ este JSON (string vazia se ilegível; não invente):',
+      '{"os":"número após \'Ordem de serviço -\' (se houver mais de um, separados por espaço)","abertura":"campo Abertura, AAAA-MM-DD","inicio_prev":"Inicio Prev., AAAA-MM-DD","final_prev":"Final Prev., AAAA-MM-DD","area_total":"Área Total, ponto decimal",',
+      '"processo":"Processo: código - descrição","frente":"Frente: código - descrição","centro_custo":"C. Custo: código - descrição","subprocesso":"SubProcesso: código - descrição",',
+      '"fazenda_cod":"Fazenda: só o código","fazenda":"Fazenda: só o nome","atividade_cod":"código da primeira linha de Atividade Agrícola (ex.: 1093)"}',
+      'Datas no papel em DD/MM/AAAA. Vírgula decimal vira ponto (36,63 → 36.63). Ignore talhões, produtos e o cabeçalho Data/Hora.'].join('\n');
+    var t0=Date.now();
     var r=S.ia(prompt, {b64:d.foto.b64, mime:d.foto.mime||'image/jpeg'})||{};
     function dt(v){ v=String(v||''); var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v)||null; if(m) return m[0]; m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(v); if(!m) return ''; var y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); }
     var nsO=osNumeros(r.os);
@@ -705,6 +706,7 @@ function CriarCore(S){
       atividade:String(r.atividade_cod||'').replace(/\D/g,''),frente:String(r.frente||''),processo:String(r.processo||''),subprocesso:String(r.subprocesso||''),centro_custo:String(r.centro_custo||'')};
     var ex=out.os?acharOS(out.os):null; if(ex && (ex.area_os||ex.atividade)) out.jaExiste=ex.fazenda||true;
     if(out.fazenda_cod && !acharPor('FAZENDAS','codigo',out.fazenda_cod)) out.fazendaFora=true;
+    out.seg=Math.round((Date.now()-t0)/100)/10; out.modelo=r._modelo||'';
     return out;
   };
   // gestor: observação na OS (qualquer etapa) — fica com nome e data
@@ -1403,6 +1405,16 @@ function listaFotos(box, arr, onMuda){
   d(); return d;
 }
 /* ---------- foto: reduz e carimba OS/data/frota ---------- */
+// foto só para a IA ler: sem carimbo, cinza e mais leve (sobe rápido e a leitura é mais ágil)
+async function fotoParaLeitura(file){
+  var img; try{ img=await createImageBitmap(file); }
+  catch(e){ img=await new Promise(function(res,rej){ var i=new Image(); i.onload=function(){res(i);}; i.onerror=rej; i.src=URL.createObjectURL(file); }); }
+  var k=Math.min(1,1600/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+  var g=c.getContext('2d'); try{ g.filter='grayscale(1) contrast(1.2)'; }catch(e){} g.drawImage(img,0,0,c.width,c.height);
+  var blob=await new Promise(function(res){ c.toBlob(res,'image/jpeg',0.72); });
+  var b=new Uint8Array(await blob.arrayBuffer()), s=''; for(var i=0;i<b.length;i+=0x8000) s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));
+  return {b64:btoa(s), mime:'image/jpeg'};
+}
 async function prepararFoto(file, carimbo){
   var img;
   try{ img=await createImageBitmap(file); }
@@ -1833,12 +1845,13 @@ function tAbrir(editN){
     var f=this.files[0]; if(!f) return; fotoEscolhida(f);
     var m=$('#g-ler-msg');
     if(!(E.dados&&E.dados.ia)){ m.innerHTML='<div class="aviso">A leitura automática não está ligada no portal. A foto fica como comprovante — preencha os campos abaixo.</div>'; return; }
-    try{ ocupado('Lendo a ordem…'); var ft=await prepararFoto(f,'Ordem de serviço · '+fd(hoje())+' · '+E.nome);
-      var r=await api('opLerOrdem',Object.assign(auth(),{foto:{b64:ft.b64,mime:ft.mime}})); ocupado(false);
+    var t0=Date.now(), tick=setInterval(function(){ var e=$('#carreg-t'); if(e) e.textContent='Lendo a ordem… '+Math.round((Date.now()-t0)/1000)+' s'; },1000);
+    try{ ocupado('Lendo a ordem…'); var ft=await fotoParaLeitura(f);
+      var r=await api('opLerOrdem',Object.assign(auth(),{foto:{b64:ft.b64,mime:ft.mime}})); clearInterval(tick); ocupado(false);
       preencher(r); osExiste();
-      m.innerHTML='<div class="ok">Campos preenchidos (em amarelo). <b>Confira tudo</b> antes de abrir a OS.</div>'+
+      m.innerHTML='<div class="ok">Campos preenchidos (em amarelo). <b>Confira tudo</b> antes de abrir a OS.<br><span style="font-size:12px;opacity:.75">Lida em '+Math.round((Date.now()-t0)/1000)+' s (IA '+(r.seg!=null?String(r.seg).replace('.',','):'?')+' s)</span></div>'+
         (r.jaExiste?'<div class="erro">A OS '+esc(r.os)+' já foi aberta.</div>':'')+(r.fazendaFora?'<div class="erro">A fazenda '+esc(r.fazenda_cod)+' não está no cadastro de perímetros.</div>':'');
-    }catch(e){ ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.'):e.message)+'</div>'; }
+    }catch(e){ clearInterval(tick); ocupado(false); m.innerHTML='<div class="erro">'+esc(e.rede?msgRede(e,'Sem sinal para ler a foto agora. Preencha à mão ou tente de novo.'):e.message)+'</div>'; }
   };
   $('#g-ok').onclick=async function(){
     separarOS();
